@@ -660,7 +660,7 @@ export function buildHouse(scene, mats) {
     }
     // Signature paired couple thumbprint heart right above the main trunk fork!
     drawFingerprint(496, 610, 26, 36, -0.45, 'rgba(196,104,88,0.88)');
-    drawFingerprint(528, 610, 26, 36,  0.45, 'rgba(202,158,82,0.88)');
+    drawFingerprint(528, 610, 26, 36, 0.45, 'rgba(202,158,82,0.88)');
 
     // Delicate archival bottom caption
     fctx.fillStyle = '#5a4938';
@@ -1828,7 +1828,7 @@ export function buildHouse(scene, mats) {
       house.add(m);
       if (hideObj) hideObj.visible = false;
       if (swayEntry) swayEntry.mesh = m;
-    }, undefined, () => {});
+    }, undefined, () => { });
   };
   swapProp('/models/akari_pendant.glb', [-3.7, GC - 0.92, -1.6], 0, akari, 1.0, swayPendants[0]);
   swapProp('/models/bedroom_pendant.glb', [-2.85, FC - 0.62, -1.15], 0, bedDrum, 1.0, swayPendants[1]);
