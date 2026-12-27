@@ -133,6 +133,7 @@ applyScannedTextures(mats, maxAniso); // Phase 1: upgrade all hero surfaces with
 const {
   warmLights,
   bedroomLights,
+  bedroomBulbMats,
   swayingCrowns,
   sunShaftMats,
   giBounceMats,
@@ -150,7 +151,7 @@ const {
   getTvMode,
 } = buildHouse(scene, mats);
 const { portraitSlots, diaryMesh } = buildStaircase(scene, mats, warmLights);
-const life = buildLife(scene, mats);
+const life = buildLife(scene, mats, maxAniso);
 life.setOnAutoOpenBedroomDoor(() => setBedroomDoorOpen(true));
 const ambiance = new AmbianceEngine();
 const music = new HouseMusicPlayer();
@@ -202,20 +203,31 @@ loadCustomModels(scene, placeholders, (role, obj, mixer, clips) => {
   }
 });
 
-// Subtle filmic post-processing pipeline: RenderPass -> fast half-res GTAOPass -> restrained bloom -> OutputPass -> lens/DOF/color grade
+// Subtle filmic post-processing pipeline: RenderPass -> balanced half-res GTAOPass -> restrained bloom -> OutputPass -> lens/DOF/color grade
 const composer = new EffectComposer(renderer);
+let currentMsaa = -1;
+function setSmoothEdges(samples) {
+  const safe = renderer.capabilities.isWebGL2 ? samples : 0;
+  if (safe === currentMsaa) return;
+  currentMsaa = safe;
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
+    rt.samples = safe;
+    rt.dispose();
+  }
+}
+setSmoothEdges(2); // crisp antialiased edges without blowing 0.5 GB VRAM
 composer.addPass(new RenderPass(scene, camera));
 
 const gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
-gtaoPass.enabled = false; // OFF by default in Medium for smooth 60fps on integrated GPUs; enabled in High!
+gtaoPass.enabled = true; // balanced contact shadows without double-darkening Cycles baked GI AO maps
 gtaoPass.output = GTAOPass.OUTPUT.Default;
-gtaoPass.blendIntensity = 0.65;
+gtaoPass.blendIntensity = 0.40;
 gtaoPass.updateGtaoMaterial({
-  radius: 0.36,
+  radius: 0.34,
   distanceExponent: 1.4,
   thickness: 1.0,
   scale: 1.0,
-  samples: 8,
+  samples: 4,
   distanceFallOff: 0.9,
 });
 gtaoPass.updatePdMaterial({
@@ -225,26 +237,26 @@ gtaoPass.updatePdMaterial({
   radius: 4,
   radiusExponent: 1.0,
   rings: 2,
-  samples: 8,
+  samples: 4,
 });
 composer.addPass(gtaoPass);
 
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.09, // whisper-soft real halation only on bright sunlit glass & lamps
-  0.42,
-  0.96
+  0.10, // whisper-soft halation on canopy fairy bulbs, Akari pendant & sunlit glass
+  0.44,
+  0.88
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
-// Step 8: Subtle 24mm architectural lens shader — gentle peripheral DOF, photographic color grading, small vignette & grain
+// Step 8: Subtle 24mm architectural lens shader — smooth peripheral DOF, photographic color grading, small vignette & grain
 const PhotoLensShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uEnabled: { value: 1.0 },
-    uDof: { value: 1.0 },
+    uDof: { value: 0.45 },
     uWarmth: { value: 0.04 }, // warmer slightly at dusk/night, neutral crisp in morning
   },
   vertexShader: `
@@ -267,36 +279,37 @@ const PhotoLensShader = {
       vec3 base;
       if (uEnabled > 0.5) {
         // Ultra-subtle edge lateral chromatic fringe
-        vec2 ca = centered * r2 * 0.0028;
+        vec2 ca = centered * r2 * 0.0024;
         base.r = texture2D(tDiffuse, vUv + ca).r;
         base.g = texture2D(tDiffuse, vUv).g;
         base.b = texture2D(tDiffuse, vUv - ca).b;
 
-        // Subtle peripheral depth-of-field softening (keeps focal center razor sharp!)
-        if (uDof > 0.5) {
-          float blurAmt = smoothstep(0.08, 0.45, r2) * 0.0014;
+        // Smooth peripheral depth-of-field softening (keeps focal center razor sharp at any uDof value!)
+        if (uDof > 0.01) {
+          float edgeMask = smoothstep(0.10, 0.46, r2);
+          float blurAmt = edgeMask * 0.0014 * uDof;
           vec3 b = (
-            texture2D(tDiffuse, vUv + vec2(blurAmt, 0.0)).rgb +
-            texture2D(tDiffuse, vUv - vec2(blurAmt, 0.0)).rgb +
-            texture2D(tDiffuse, vUv + vec2(0.0, blurAmt)).rgb +
-            texture2D(tDiffuse, vUv - vec2(0.0, blurAmt)).rgb
+            texture2D(tDiffuse, vUv + vec2(blurAmt, blurAmt)).rgb +
+            texture2D(tDiffuse, vUv - vec2(blurAmt, blurAmt)).rgb +
+            texture2D(tDiffuse, vUv + vec2(blurAmt, -blurAmt)).rgb +
+            texture2D(tDiffuse, vUv + vec2(-blurAmt, blurAmt)).rgb
           ) * 0.25;
-          base = mix(base, b, smoothstep(0.08, 0.45, r2) * 0.55);
+          base = mix(base, b, edgeMask * 0.48 * uDof);
         }
 
         // Architectural color grading: lifted filmic shadows, gentle contrast S-curve & warm/cool balance
-        base = mix(base, smoothstep(0.0, 1.0, base), 0.12);
+        base = mix(base, smoothstep(0.0, 1.0, base), 0.16);
         vec3 shadowTint = vec3(0.985, 0.992, 1.015);
         vec3 highTint   = vec3(1.0 + uWarmth, 1.0 + uWarmth * 0.45, 1.0 - uWarmth * 0.65);
         float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
         base *= mix(shadowTint, highTint, smoothstep(0.2, 0.85, lum));
-        // Gentle saturation refinement
-        base = mix(vec3(lum), base, 1.05);
+        // Subtle saturation boost so oak grain, marble veining & Fingerprint Tree pop cleanly
+        base = mix(vec3(lum), base, 1.07);
 
         // Small subtle optical vignette & whisper film grain
         float vig = 1.0 - smoothstep(0.22, 0.88, r2 * 1.45) * 0.12;
         base *= vig;
-        float grain = (hash(vUv * 920.0 + fract(uTime) * 40.0) - 0.5) * 0.011;
+        float grain = (hash(vUv * 920.0 + fract(uTime) * 40.0) - 0.5) * 0.010;
         base += grain;
       } else {
         base = texture2D(tDiffuse, vUv).rgb;
@@ -342,20 +355,20 @@ const moteMat = new THREE.PointsMaterial({
 const motes = new THREE.Points(moteGeo, moteMat);
 scene.add(motes);
 
-// Main directional Sun / Moon light (starts at crisp 2K soft shadows for smooth laptop FPS; 4K available in High preset!)
+// Main directional Sun / Moon light (tightened ±8.2m frustum gives ~55% sharper shadows at zero GPU cost!)
 const sunLight = new THREE.DirectionalLight(0xfff0d2, 2.55);
 sunLight.position.set(-5.8, 7.8, -14.5);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 2;
-sunLight.shadow.camera.far = 36;
-sunLight.shadow.camera.left = -10.2;
-sunLight.shadow.camera.right = 10.2;
-sunLight.shadow.camera.top = 10.2;
-sunLight.shadow.camera.bottom = -10.2;
+sunLight.shadow.camera.far = 34;
+sunLight.shadow.camera.left = -8.2;
+sunLight.shadow.camera.right = 8.2;
+sunLight.shadow.camera.top = 8.2;
+sunLight.shadow.camera.bottom = -8.2;
 sunLight.shadow.bias = -0.00025;
-sunLight.shadow.normalBias = 0.018;
-sunLight.shadow.radius = 3.2;
+sunLight.shadow.normalBias = 0.016;
+sunLight.shadow.radius = 2.8;
 scene.add(sunLight);
 
 // Soft bounce sky/ground fill
@@ -388,6 +401,9 @@ function lerpColor(hexA, hexB, t) {
   return new THREE.Color(hexA).lerp(new THREE.Color(hexB), t);
 }
 
+const SHAFT_DAY_COL = new THREE.Color('#fff2d4');
+const SHAFT_NIGHT_COL = new THREE.Color('#a4bae0');
+
 function applyTimeOfDay(val) {
   timeOfDay = Math.max(0, Math.min(1, val));
   timeSlider.value = String(timeOfDay);
@@ -411,21 +427,25 @@ function applyTimeOfDay(val) {
     ocInt = THREE.MathUtils.lerp(1.8, 1.1, k);
     sunLight.position.set(THREE.MathUtils.lerp(-5.8, -10.5, k), THREE.MathUtils.lerp(7.8, 4.6, k), -14.5);
   } else {
-    // Golden Dusk -> Cozy Romantic Night Lamplight
+    // Golden Dusk -> Cozy Romantic Night Lamplight (continuous dusk endpoint eliminates shadow pop!)
     const k = (timeOfDay - 0.5) * 2;
     topCol = lerpColor('#465475', '#0e1628', k);
     horCol = lerpColor('#e99e63', '#1f2b40', k);
     fogCol = lerpColor('#c9a68b', '#171c26', k);
     sunCol = lerpColor('#ffa963', '#8ea8d8', k);
-    sunInt = THREE.MathUtils.lerp(1.4, 0.42, k);
+    sunInt = THREE.MathUtils.lerp(1.5, 0.42, k);
     hemiSky = lerpColor('#e8b992', '#354563', k);
     hemiGnd = lerpColor('#5c4635', '#1d1712', k);
-    hemiInt = THREE.MathUtils.lerp(0.58, 0.28, k);
-    exp = THREE.MathUtils.lerp(1.02, 0.98, k);
+    hemiInt = THREE.MathUtils.lerp(0.54, 0.28, k);
+    exp = THREE.MathUtils.lerp(1.0, 0.98, k);
     lampMix = THREE.MathUtils.lerp(0.65, 1.0, k);
     skySpotInt = THREE.MathUtils.lerp(1.2, 0.25, k);
     ocInt = THREE.MathUtils.lerp(1.1, 0.45, k);
-    sunLight.position.set(-9, THREE.MathUtils.lerp(6.2, 11, k), -12);
+    sunLight.position.set(
+      THREE.MathUtils.lerp(-10.5, -9.0, k),
+      THREE.MathUtils.lerp(4.6, 10.5, k),
+      THREE.MathUtils.lerp(-14.5, -12.0, k)
+    );
   }
 
   skyUniforms.topColor.value.copy(topCol);
@@ -436,12 +456,12 @@ function applyTimeOfDay(val) {
   sunLight.intensity = sunInt;
   hemiLight.color.copy(hemiSky);
   hemiLight.groundColor.copy(hemiGnd);
-  hemiLight.intensity = hemiInt;
+  hemiLight.intensity = hemiInt * 0.65; // deeper natural contrast instead of flat milky fill
   currentBaseExposure = exp;
   skylightSpot.intensity = skySpotInt;
   oculusLight.intensity = ocInt;
 
-  // Ramp interior lamps, under-tread LED strips, picture sconce, and paper shades
+  // Ramp interior lamps, under-tread LED strips, canopy fairy bulbs, and paper shades
   const bedLightMul = bedroomLightMode === 'off' ? 0 : bedroomLightMode === 'soft' ? 0.55 : bedroomLightMode === 'bright' ? 1.8 : 1.0;
   for (const w of warmLights) {
     const isBed = bedroomLights.includes(w);
@@ -450,17 +470,21 @@ function applyTimeOfDay(val) {
   }
   mats.paperLamp.emissiveIntensity = THREE.MathUtils.lerp(0.28, 1.55, lampMix);
   mats.ledWarm.emissiveIntensity = THREE.MathUtils.lerp(0.75, 1.85, lampMix);
+  if (bedroomBulbMats) {
+    const bulbEmit = THREE.MathUtils.lerp(0.85, 3.6, lampMix) * (bedroomLightMode === 'off' ? 0.05 : bedroomLightMode === 'soft' ? 0.6 : 1.0);
+    for (const bm of bedroomBulbMats) bm.emissiveIntensity = bulbEmit;
+  }
 
   // Swap PMREM environment reflection & fade sunbeam shafts gracefully into soft moonlight
   scene.environment = timeOfDay < 0.62 ? dayEnvMap : nightEnvMap;
-  scene.environmentIntensity = THREE.MathUtils.lerp(0.92, 0.42, timeOfDay);
+  scene.environmentIntensity = THREE.MathUtils.lerp(0.80, 0.40, timeOfDay);
+  const shaftCol = timeOfDay < 0.5 ? SHAFT_DAY_COL : SHAFT_NIGHT_COL;
+  const morningAmt = Math.max(0, 1 - timeOfDay * 1.65);
   for (const sm of sunShaftMats) {
-    // Stronger soft morning window shafts, fading gently at Dusk & off at Night!
-    const morningAmt = Math.max(0, 1 - timeOfDay * 1.65);
     sm.opacity = sm === sunShaftMats[0]
       ? THREE.MathUtils.lerp(0.065, 0.012, timeOfDay)
       : morningAmt * 0.11;
-    sm.color.copy(timeOfDay < 0.5 ? new THREE.Color('#fff2d4') : new THREE.Color('#a4bae0'));
+    sm.color.copy(shaftCol);
   }
   // Fade Blender Cycles baked morning sunlight GI bounce pools smoothly into Dusk/Night
   if (giBounceMats) {
@@ -505,7 +529,7 @@ const texLoader = new THREE.TextureLoader();
 const slotPreviewUrls = new Array(portraitSlots.length).fill(null);
 
 function renderThumbStrip() {
-  portraitThumbs.innerHTML = '';
+  portraitThumbs.replaceChildren();
   for (let i = 0; i < portraitSlots.length; i++) {
     const div = document.createElement('div');
     div.className = 'thumb-slot';
@@ -831,8 +855,18 @@ function openDiaryWebsite() {
     diaryStatusEl.textContent = 'Paste your Diary website URL here and click again!';
     return;
   }
-  const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
-  window.open(normalized, '_blank', 'noopener,noreferrer');
+  let parsed;
+  try {
+    parsed = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+  } catch {
+    diaryStatusEl.textContent = 'Invalid URL — please enter a valid http:// or https:// website link.';
+    return;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    diaryStatusEl.textContent = 'Only http:// and https:// links are allowed.';
+    return;
+  }
+  window.open(parsed.href, '_blank', 'noopener,noreferrer');
 }
 
 function handleInteract(type) {
@@ -1042,7 +1076,8 @@ document.getElementById('bubble-mode').addEventListener('change', (e) => {
   life.setShowBubbles(e.target.value === 'show');
 });
 
-// House Music upload & mood selector bindings
+// House Music upload & mood selector bindings (revokes previous Blob URLs to prevent memory leaks)
+const musicBlobUrls = {};
 for (const mood of ['reconcile', 'morning', 'romantic', 'sleep']) {
   const input = document.getElementById(`input-music-${mood}`);
   if (!input) continue;
@@ -1050,7 +1085,9 @@ for (const mood of ['reconcile', 'morning', 'romantic', 'sleep']) {
     const file = e.target.files?.[0];
     if (!file) return;
     const buffer = await file.arrayBuffer();
+    if (musicBlobUrls[mood]) URL.revokeObjectURL(musicBlobUrls[mood]);
     const blobUrl = URL.createObjectURL(new Blob([buffer], { type: file.type || 'audio/mpeg' }));
+    musicBlobUrls[mood] = blobUrl;
     saveSetting(`music_${mood}`, { name: file.name, type: file.type || 'audio/mpeg', buffer });
     music.setTrackUrl(mood, blobUrl, file.name, true);
     music.playMood(mood, true);
@@ -1087,6 +1124,7 @@ function applyQualityPreset(level) {
     renderer.setPixelRatio(1);
     sunLight.shadow.mapSize.set(1024, 1024);
     gtaoPass.enabled = false;
+    setSmoothEdges(0);
     bloomPass.enabled = false;
     photoLensPass.uniforms.uDof.value = 0.0;
     photoLensPass.uniforms.uEnabled.value = 0.0;
@@ -1099,7 +1137,11 @@ function applyQualityPreset(level) {
   } else if (level === 'medium') {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     sunLight.shadow.mapSize.set(2048, 2048);
-    gtaoPass.enabled = false; // keeps laptop FPS silky smooth!
+    gtaoPass.enabled = true;
+    gtaoPass.blendIntensity = 0.40;
+    gtaoPass.updateGtaoMaterial({ samples: 4 });
+    gtaoPass.updatePdMaterial({ samples: 4 });
+    setSmoothEdges(2);
     bloomPass.enabled = true;
     photoLensPass.uniforms.uDof.value = 0.45;
     photoLensPass.uniforms.uEnabled.value = 1.0;
@@ -1113,7 +1155,10 @@ function applyQualityPreset(level) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     sunLight.shadow.mapSize.set(4096, 4096);
     gtaoPass.enabled = true;
-    gtaoPass.blendIntensity = 0.65;
+    gtaoPass.blendIntensity = 0.48;
+    gtaoPass.updateGtaoMaterial({ samples: 8 });
+    gtaoPass.updatePdMaterial({ samples: 8 });
+    setSmoothEdges(4);
     bloomPass.enabled = true;
     photoLensPass.uniforms.uDof.value = 1.0;
     photoLensPass.uniforms.uEnabled.value = 1.0;
@@ -1166,7 +1211,6 @@ const clock = new THREE.Clock();
 const forwardVec = new THREE.Vector3();
 const rightVec = new THREE.Vector3();
 const moveVec = new THREE.Vector3();
-const lookTmp = new THREE.Vector3();
 let elapsed = 0;
 
 function animate() {
@@ -1201,7 +1245,6 @@ function animate() {
     const l = tourLookCurve.getPointAt(tourProgress);
     camera.position.copy(p);
     camera.lookAt(l);
-    lookTmp.copy(p);
 
     // Smoothly transition lighting from Morning -> Golden Dusk -> Cozy Night across the tour!
     applyTimeOfDay(THREE.MathUtils.smoothstep(tourProgress, 0.14, 0.86) * 0.96);
@@ -1413,8 +1456,8 @@ function animate() {
   ambiance.update(elapsed, timeOfDay, camera.position, getTvMode() === 'fireplace');
   music.updateSpatial(camera.position);
 
-  // Restrained optical bloom (zero digital glare!) + animated film grain seed
-  bloomPass.strength = THREE.MathUtils.lerp(0.08, 0.19, timeOfDay);
+  // Restrained warm optical bloom (zero digital glare!) + animated film grain seed
+  bloomPass.strength = THREE.MathUtils.lerp(0.10, 0.22, timeOfDay);
   photoLensPass.uniforms.uTime.value = elapsed;
   composer.render();
 }

@@ -1840,6 +1840,7 @@ export function buildHouse(scene, mats) {
     house,
     warmLights,
     bedroomLights,
+    bedroomBulbMats: [fairyBulbMat, globeBulbMat],
     swayingCrowns,
     sunShaftMats,
     giBounceMats,

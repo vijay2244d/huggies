@@ -34,68 +34,64 @@ export function loadRealHdris(renderer, onLoaded) {
 
 let REAL_MAX_ANISO = 8;
 
+// Helper: normalize, scale, ground & configure textures on an already-loaded GLTF scene (avoids double-downloading!)
+function prepareLoadedGltf(obj, opts) {
+  const maxAniso = opts.maxAnisotropy || REAL_MAX_ANISO;
+  obj.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = opts.castShadow !== false;
+      child.receiveShadow = true;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (mat.map) { mat.map.anisotropy = maxAniso; mat.map.colorSpace = THREE.SRGBColorSpace; }
+        if (mat.normalMap) { mat.normalMap.anisotropy = maxAniso; mat.normalMap.colorSpace = THREE.NoColorSpace; }
+        if (mat.roughnessMap) { mat.roughnessMap.anisotropy = maxAniso; mat.roughnessMap.colorSpace = THREE.NoColorSpace; }
+        if (mat.metalnessMap) { mat.metalnessMap.anisotropy = maxAniso; mat.metalnessMap.colorSpace = THREE.NoColorSpace; }
+      }
+    }
+  });
+
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  let scale = 1;
+  if (opts.targetWidth && size.x > 0.001) {
+    scale = opts.targetWidth / size.x;
+  } else if (opts.targetHeight && size.y > 0.001) {
+    scale = opts.targetHeight / size.y;
+  } else if (opts.scale) {
+    scale = opts.scale;
+  }
+  obj.scale.setScalar(scale);
+
+  if (opts.rotY) obj.rotation.y = opts.rotY;
+  obj.updateMatrixWorld(true);
+
+  const grounded = new THREE.Box3().setFromObject(obj);
+  const center = new THREE.Vector3();
+  grounded.getCenter(center);
+
+  obj.position.set(
+    opts.x - (center.x - obj.position.x),
+    opts.y - grounded.min.y,
+    opts.z - (center.z - obj.position.z)
+  );
+  if (opts.tint && obj.isObject3D) {
+    obj.traverse((c) => {
+      if (c.isMesh && c.material && c.material.color && opts.tintMul) {
+        c.material = c.material.clone();
+        c.material.color.lerp(new THREE.Color(opts.tint), opts.tintMul);
+      }
+    });
+  }
+  return obj;
+}
+
 // Helper: load a GLTF model, scale cleanly to targetHeight (or targetWidth), ground bottom at y = supportY
 function loadPlacedGltf(loader, url, opts) {
-  const maxAniso = opts.maxAnisotropy || REAL_MAX_ANISO;
   return new Promise((resolve) => {
-    loader.load(
-      url,
-      (gltf) => {
-        const obj = gltf.scene;
-        obj.traverse((child) => {
-          if (child.isMesh) {
-            child.castShadow = opts.castShadow !== false;
-            child.receiveShadow = true;
-            const mat = child.material;
-            if (mat) {
-              if (mat.map) { mat.map.anisotropy = maxAniso; mat.map.colorSpace = THREE.SRGBColorSpace; }
-              if (mat.normalMap) { mat.normalMap.anisotropy = maxAniso; mat.normalMap.colorSpace = THREE.NoColorSpace; }
-              if (mat.roughnessMap) { mat.roughnessMap.anisotropy = maxAniso; mat.roughnessMap.colorSpace = THREE.NoColorSpace; }
-              if (mat.metalnessMap) { mat.metalnessMap.anisotropy = maxAniso; mat.metalnessMap.colorSpace = THREE.NoColorSpace; }
-            }
-          }
-        });
-
-        const box = new THREE.Box3().setFromObject(obj);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        let scale = 1;
-        if (opts.targetWidth && size.x > 0.001) {
-          scale = opts.targetWidth / size.x;
-        } else if (opts.targetHeight && size.y > 0.001) {
-          scale = opts.targetHeight / size.y;
-        } else if (opts.scale) {
-          scale = opts.scale;
-        }
-        obj.scale.setScalar(scale);
-
-        // Rotate before final bbox grounding
-        if (opts.rotY) obj.rotation.y = opts.rotY;
-        obj.updateMatrixWorld(true);
-
-        const grounded = new THREE.Box3().setFromObject(obj);
-        const center = new THREE.Vector3();
-        grounded.getCenter(center);
-
-        obj.position.set(
-          opts.x - (center.x - obj.position.x),
-          opts.y - grounded.min.y,
-          opts.z - (center.z - obj.position.z)
-        );
-        if (opts.tint && obj.isObject3D) {
-          // Optional subtle warm tint to harmonize third-party model with house palette
-          obj.traverse((c) => {
-            if (c.isMesh && c.material && c.material.color && opts.tintMul) {
-              c.material = c.material.clone();
-              c.material.color.lerp(new THREE.Color(opts.tint), opts.tintMul);
-            }
-          });
-        }
-        resolve(obj);
-      },
-      undefined,
-      () => resolve(null)
-    );
+    loader.load(url, (gltf) => resolve(prepareLoadedGltf(gltf.scene, opts)), undefined, () => resolve(null));
   });
 }
 
@@ -347,19 +343,18 @@ export async function loadCustomModels(scene, placeholders = {}, onAnimatedMixer
     const gltf = await new Promise((resolve) => loader.load(url, resolve, undefined, () => resolve(null)));
     if (!gltf) continue;
     const obj = gltf.scene;
-    obj.traverse((c) => {
-      if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; }
-    });
-
     if (base === 'sofa') {
-      const m = await loadPlacedGltf(loader, url, { x: -3.25, y: 0.028, z: 1.2, targetWidth: 3.32, rotY: Math.PI / 2 });
-      if (m) { group.add(m); if (placeholders.sofa) placeholders.sofa.visible = false; }
+      prepareLoadedGltf(obj, { x: -3.25, y: 0.028, z: 1.2, targetWidth: 3.32, rotY: Math.PI / 2 });
+      group.add(obj);
+      if (placeholders.sofa) placeholders.sofa.visible = false;
     } else if (base === 'bed') {
-      const m = await loadPlacedGltf(loader, url, { x: -0.92, y: HOUSE.firstFloorY + 0.028, z: -1.15, targetWidth: 2.16, rotY: 0 });
-      if (m) { group.add(m); if (placeholders.bed) placeholders.bed.visible = false; }
+      prepareLoadedGltf(obj, { x: -0.92, y: HOUSE.firstFloorY + 0.028, z: -1.15, targetWidth: 2.16, rotY: 0 });
+      group.add(obj);
+      if (placeholders.bed) placeholders.bed.visible = false;
     } else if (base === 'espresso') {
-      const m = await loadPlacedGltf(loader, url, { x: 6.04, y: 0.946, z: -0.34, targetHeight: 0.36, rotY: -Math.PI / 2 });
-      if (m) { group.add(m); if (placeholders.espresso) placeholders.espresso.visible = false; }
+      prepareLoadedGltf(obj, { x: 6.04, y: 0.946, z: -0.34, targetHeight: 0.36, rotY: -Math.PI / 2 });
+      group.add(obj);
+      if (placeholders.espresso) placeholders.espresso.visible = false;
     } else if (base === 'partner_a' || base === 'partner_b' || base === 'dog') {
       const cfg =
         base === 'partner_a'
@@ -367,20 +362,20 @@ export async function loadCustomModels(scene, placeholders = {}, onAnimatedMixer
           : base === 'partner_b'
           ? { x: -3.34, y: 0.028, z: 1.56, targetHeight: 1.76, rotY: -Math.PI * 0.61 }
           : { x: -3.6, y: 0.0, z: 6.6, targetHeight: 0.58, rotY: 0 };
-      const m = await loadPlacedGltf(loader, url, cfg);
-      if (m) {
-        group.add(m);
-        // Play embedded idle animation clip (prefers clip named "idle"/"sit" if present)
-        if (gltf.animations && gltf.animations.length > 0 && onAnimatedMixer) {
-          const mixer = new THREE.AnimationMixer(m);
-          const idleClip =
-            gltf.animations.find((c) => /idle|sit|breath|stand/i.test(c.name)) ||
-            gltf.animations[0];
-          mixer.clipAction(idleClip).play();
-          onAnimatedMixer(base, m, mixer, gltf.animations);
-        }
+      prepareLoadedGltf(obj, cfg);
+      group.add(obj);
+      if (gltf.animations && gltf.animations.length > 0 && onAnimatedMixer) {
+        const mixer = new THREE.AnimationMixer(obj);
+        const idleClip =
+          gltf.animations.find((c) => /idle|sit|breath|stand/i.test(c.name)) ||
+          gltf.animations[0];
+        mixer.clipAction(idleClip).play();
+        onAnimatedMixer(base, obj, mixer, gltf.animations);
       }
     } else if (gltf.animations && gltf.animations.length > 0 && onAnimatedMixer) {
+      obj.traverse((c) => {
+        if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; }
+      });
       const mixer = new THREE.AnimationMixer(obj);
       const clip = gltf.animations[0];
       mixer.clipAction(clip).play();

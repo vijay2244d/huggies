@@ -252,8 +252,102 @@ function makePerson({ skinHex, hairHex, topHex, bottomHex, isDress = false }) {
   return { root, body, upperBody, skirt, legL, legR, armL, armR, headGroup, shadow, bubble, fallbackMeshes };
 }
 
+// Couple colours (styled after the user's reference photo)
+const LOOK = {
+  HimSkin: 0x8d5a3e, HimHair: 0x0b0908, HimBrow: 0x0b0908, HimLip: 0x85504a,
+  SageLinenShirt: 0x1d2746, TaupeChino: 0x23252b,
+  HerSkin: 0xb27c58, HerHair: 0x100b09, HerBrow: 0x100b09,
+  CreamLinenDress: 0x14606a, DressSash: 0xc9a24b,
+};
+
+// Curly hair, round metal glasses and a short beard, placed in head-local metres (optimized for integrated GPUs)
+function addHisDetails(head) {
+  const hair = new THREE.MeshStandardMaterial({ color: LOOK.HimHair, roughness: 0.55 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x3a302a, metalness: 0.9, roughness: 0.3 });
+  const m4 = new THREE.Matrix4();
+  const scatter = (radius, points, castShadow) => {
+    const geo = new THREE.IcosahedronGeometry(radius, 0);
+    const mesh = new THREE.InstancedMesh(geo, hair, points.length);
+    points.forEach((p, i) => mesh.setMatrixAt(i, m4.makeTranslation(p[0], p[1], p[2])));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    head.add(mesh);
+  };
+  const curls = [];
+  for (let i = 0; i < 160; i++) {
+    const a = i * 2.39996, t = (i + 0.5) / 160, rad = Math.sqrt(t);
+    curls.push([
+      Math.cos(a) * rad * 0.108,
+      0.232 + (1 - t) * 0.072 + Math.sin(i * 7.3) * 0.009,
+      Math.sin(a) * rad * 0.1 - 0.004,
+    ]);
+  }
+  scatter(0.022, curls, true);
+
+  const beard = [];
+  for (let y = 0.026; y <= 0.072; y += 0.007) {
+    const inner = Math.max(0, 1 - ((y - 0.14) / 0.125) ** 2);
+    const k = Math.sqrt(inner);
+    for (let a = -1.15; a <= 1.15; a += 0.085) {
+      beard.push([Math.sin(a) * 0.1 * k, y + Math.sin(a * 37) * 0.002, Math.cos(a) * 0.114 * k]);
+    }
+  }
+  for (let x = -0.026; x <= 0.027; x += 0.005) {
+    beard.push([x, 0.096 - Math.abs(x) * 0.15, 0.106]);
+  }
+  scatter(0.0044, beard, false); // skip shadow-map cost on tiny stubble dots
+
+  const add = (geo, x, y, z) => {
+    const mesh = new THREE.Mesh(geo, metal);
+    mesh.position.set(x, y, z);
+    head.add(mesh);
+  };
+  for (const side of [-1, 1]) {
+    add(new THREE.TorusGeometry(0.027, 0.0016, 8, 28), side * 0.036, 0.151, 0.121);
+    add(new THREE.BoxGeometry(0.04, 0.0025, 0.0025), side * 0.081, 0.158, 0.119);
+    add(new THREE.BoxGeometry(0.0025, 0.0025, 0.12), side * 0.101, 0.158, 0.06);
+  }
+  add(new THREE.BoxGeometry(0.02, 0.0025, 0.0025), 0, 0.162, 0.121);
+}
+
+// Clean Three.js r172 MeshPhysicalMaterial upgrade (preserves internal defines & keeps true LOOK colours)
+function upgradeSurface(m, recolored = false) {
+  const n = m.name || '';
+  const color = recolored ? new THREE.Color(LOOK[n]) : m.color.clone();
+  let extra = null;
+  if (/Skin/.test(n)) {
+    extra = { roughness: 0.52, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xff9a7a), specularIntensity: 0.45 };
+  } else if (/Lip/.test(n)) {
+    extra = { roughness: 0.38, clearcoat: 0.25, clearcoatRoughness: 0.35 };
+  } else if (/Iris|Pupil|Sclera/.test(n)) {
+    extra = { roughness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.05 };
+  } else if (/Hair|Brow/.test(n)) {
+    extra = { roughness: 0.45, sheen: 0.6, sheenRoughness: 0.3, sheenColor: color.clone().multiplyScalar(2.2) };
+  } else if (/Linen|Chino|Sash/.test(n)) {
+    extra = { roughness: 0.88, sheen: 0.7, sheenRoughness: 0.8, sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.3) };
+  }
+  if (!extra) return m; // metal, leather and wood stay as exported
+
+  // Drop coloured diffuse map when overriding LOOK hex so navy/teal/gold don't multiply muddy dark;
+  // keep normalMap & roughnessMap for full linen weave and skin-pore micro-texture!
+  return new THREE.MeshPhysicalMaterial({
+    name: n,
+    color,
+    map: recolored ? null : m.map,
+    normalMap: m.normalMap,
+    normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
+    roughnessMap: m.roughnessMap,
+    metalnessMap: m.metalnessMap,
+    metalness: m.metalness ?? 0,
+    side: m.side,
+    ...extra,
+  });
+}
+
 // Mount Blender-sculpted articulated GLB parts into the exact existing kinematic pivots!
-function attachBlenderPerson(person, url, maxAniso = 4) {
+function attachBlenderPerson(person, url, maxAniso = 8) {
   const loader = new GLTFLoader();
   loader.load(
     url,
@@ -273,6 +367,7 @@ function attachBlenderPerson(person, url, maxAniso = 4) {
         FARM_R: person.armR.elbow,
       };
       const roots = [...src.children];
+      const upgraded = new Map();
       let mounted = 0;
       for (const node of roots) {
         const target = pivotMap[node.name];
@@ -281,12 +376,25 @@ function attachBlenderPerson(person, url, maxAniso = 4) {
           if (c.isMesh) {
             c.castShadow = true;
             c.receiveShadow = true;
-            const m = c.material;
+            let m = c.material;
             if (m) {
-              if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = maxAniso; }
-              if (m.normalMap) { m.normalMap.colorSpace = THREE.NoColorSpace; m.normalMap.anisotropy = maxAniso; }
-              if (m.roughnessMap) { m.roughnessMap.colorSpace = THREE.NoColorSpace; m.roughnessMap.anisotropy = maxAniso; }
-              if (node.name === 'SKIRT') m.side = THREE.DoubleSide;
+              if (!upgraded.has(m)) {
+                const hasLook = LOOK[m.name] !== undefined;
+                const nextMat = upgradeSurface(m, hasLook);
+                if (nextMat.map) { nextMat.map.colorSpace = THREE.SRGBColorSpace; nextMat.map.anisotropy = maxAniso; }
+                if (nextMat.normalMap) { nextMat.normalMap.colorSpace = THREE.NoColorSpace; nextMat.normalMap.anisotropy = maxAniso; }
+                if (nextMat.roughnessMap) { nextMat.roughnessMap.colorSpace = THREE.NoColorSpace; nextMat.roughnessMap.anisotropy = maxAniso; }
+                upgraded.set(m, nextMat);
+              }
+              m = upgraded.get(m);
+              // Clone only the skirt material for DoubleSide so bodice/sleeves stay single-sided
+              if (node.name === 'SKIRT') {
+                const skirtMat = m.clone();
+                skirtMat.side = THREE.DoubleSide;
+                c.material = skirtMat;
+              } else {
+                c.material = m;
+              }
             }
           }
         });
@@ -297,6 +405,7 @@ function attachBlenderPerson(person, url, maxAniso = 4) {
         }
         mounted++;
       }
+      if (url.includes('couple_him') && mounted > 0) addHisDetails(person.headGroup);
       if (mounted > 0) {
         for (const fm of person.fallbackMeshes) fm.visible = false;
       }
@@ -442,7 +551,7 @@ function makeCompanionDog() {
 }
 
 // Mount Blender-sculpted Golden/Cream Retriever parts onto the exact existing dog pivots!
-function attachBlenderDog(dog, url, maxAniso = 4) {
+function attachBlenderDog(dog, url, maxAniso = 8) {
   const loader = new GLTFLoader();
   loader.load(
     url,
@@ -496,7 +605,7 @@ function attachBlenderDog(dog, url, maxAniso = 4) {
   );
 }
 
-export function buildLife(scene, mats) {
+export function buildLife(scene, mats, maxAniso = 8) {
   const group = new THREE.Group();
 
   const partnerA = makePerson({
@@ -539,8 +648,8 @@ export function buildLife(scene, mats) {
   partnerA.armR.elbow.add(wateringCan);
 
   // Swap primitive capsules for our Blender-sculpted articulated GLB characters (keeps ALL animations!)
-  attachBlenderPerson(partnerA, '/models/couple_her.glb');
-  attachBlenderPerson(partnerB, '/models/couple_him.glb');
+  attachBlenderPerson(partnerA, '/models/couple_her.glb', maxAniso);
+  attachBlenderPerson(partnerB, '/models/couple_him.glb', maxAniso);
 
   group.add(partnerA.root);
   group.add(partnerB.root);
@@ -550,7 +659,6 @@ export function buildLife(scene, mats) {
   let onAutoOpenBedroomDoor = null;
   let onMoodRequest = null;
   let fightClock = 0;
-  let turntableTriggered = false;
 
   // Dynamic non-repeating context-aware conversation engine (reacts to Morning/Dusk/Night, TV, dog & location!)
   const CONVERSATIONS = {
@@ -687,7 +795,7 @@ export function buildLife(scene, mats) {
     return pool[idx];
   }
 
-  function evalDialogue(dt, stA, stB, timeOfDay, tvMode, dogNearCouple) {
+  function evalDialogue(dt, elapsed, stA, stB, timeOfDay, tvMode, dogNearCouple) {
     if (!showBubbles || coupleMode === 'hide') return { a: null, b: null };
 
     if (stA.mode === 'sitChat' && stB.mode === 'sitChat') {
@@ -742,8 +850,8 @@ export function buildLife(scene, mats) {
       };
     }
 
-    // Alternate goodnight sleep bubble one speaker at a time so two bubbles never overlap!
-    const sleepPhase = Math.floor(Date.now() / 5000) % 2;
+    // Alternate goodnight sleep bubble one speaker at a time synced to scene clock!
+    const sleepPhase = Math.floor(elapsed / 5) % 2;
     const lineA =
       stA.mode === 'water' ? { speaker: 'Her', text: pickNonRepeating('choreA_water', CHORE_LINES.water) } :
         stA.mode === 'coffee' ? { speaker: 'Her', text: pickNonRepeating('choreA_coffee', CHORE_LINES.coffee) } :
@@ -1252,11 +1360,11 @@ export function buildLife(scene, mats) {
 
   const dog = makeCompanionDog();
   dog.root.position.set(dog.x, 0, dog.z);
-  attachBlenderDog(dog, '/models/companion_dog.glb');
+  attachBlenderDog(dog, '/models/companion_dog.glb', maxAniso);
   group.add(dog.root);
   scene.add(group);
 
-  function update(dt, elapsed, camPos, camYaw, playerFloorY, bedroomDoorOpen = true, timeOfDay = 0.08, tvMode = 'fireplace') {
+  function update(dt, elapsed, camPos, camYaw, _playerFloorY, bedroomDoorOpen = true, timeOfDay = 0.08, tvMode = 'fireplace') {
     // 1. Update couple (default: warm sitting sofa conversation right in view!)
     if (coupleMode !== 'hide') {
       let stA, stB;
@@ -1318,7 +1426,7 @@ export function buildLife(scene, mats) {
 
       // Update floating speech bubbles cleanly above whoever is speaking (distance-attenuated!)
       const dogNearCouple = Math.hypot(dog.x - -3.34, dog.z - 1.2) < 3.4;
-      const dlg = evalDialogue(dt, stA, stB, timeOfDay, tvMode, dogNearCouple);
+      const dlg = evalDialogue(dt, elapsed, stA, stB, timeOfDay, tvMode, dogNearCouple);
       const updateBubble = (person, entry, mode) => {
         const dist = Math.hypot(camPos.x - person.root.position.x, camPos.z - person.root.position.z);
         const targetY = (mode === 'sleep' ? 1.18 : mode === 'sitChat' ? 1.66 : 2.08) + Math.sin(elapsed * 2.2) * 0.025;
@@ -1390,14 +1498,22 @@ export function buildLife(scene, mats) {
     const prevY = dog.y;
     const nx = dog.x + dog.vx * dt;
     const nz = dog.z + dog.vz * dt;
-    const stepInfo = canDogStep(nx, nz) || canDogStep(nx, dog.z) || canDogStep(dog.x, nz);
+    let nextX = dog.x;
+    let nextZ = dog.z;
+    let stepInfo = canDogStep(nx, nz);
+    if (stepInfo) {
+      nextX = nx;
+      nextZ = nz;
+    } else if ((stepInfo = canDogStep(nx, dog.z))) {
+      nextX = nx;
+    } else if ((stepInfo = canDogStep(dog.x, nz))) {
+      nextZ = nz;
+    }
     let dogSpeed = 0;
     if (stepInfo && Math.hypot(dog.vx, dog.vz) > 0.04) {
-      const actualX = canDogStep(nx, nz) ? nx : canDogStep(nx, dog.z) ? nx : dog.x;
-      const actualZ = canDogStep(nx, nz) ? nz : canDogStep(dog.x, nz) ? nz : dog.z;
-      const stepDist = Math.hypot(actualX - dog.x, actualZ - dog.z);
-      dog.x = actualX;
-      dog.z = actualZ;
+      const stepDist = Math.hypot(nextX - dog.x, nextZ - dog.z);
+      dog.x = nextX;
+      dog.z = nextZ;
       dogSpeed = stepDist / Math.max(0.001, dt);
       onStairNow = !!stepInfo.onStair;
       dog.y = THREE.MathUtils.lerp(dog.y, stepInfo.floorY, Math.min(1, dt * 7.5));
@@ -1553,6 +1669,21 @@ export function buildLife(scene, mats) {
       dog.extMounted = true;
     }
     targetRoot.add(obj);
+    // Keep skinned animated meshes visible & cut alpha-tested hair/lash cards out cleanly (handles multi-material safely)
+    obj.traverse((c) => {
+      if (!c.isMesh) return;
+      c.frustumCulled = false;
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      for (const mat of mats) {
+        if (mat && /opacity/i.test(mat.name || '')) {
+          mat.transparent = false;
+          mat.depthWrite = true;
+          mat.alphaTest = 0.15;
+          mat.side = THREE.DoubleSide;
+          mat.needsUpdate = true;
+        }
+      }
+    });
 
     // Map embedded animation clips to routine states (idle / walk / sit / sleep)
     const actions = {};
@@ -1593,7 +1724,7 @@ export function buildLife(scene, mats) {
     setCoupleMode(mode) {
       coupleMode = mode;
       if (mode === 'sleep') sleepForceTime = 0;
-      if (mode === 'fight') { fightClock = 0; turntableTriggered = false; }
+      if (mode === 'fight') { fightClock = 0; }
       const vis = mode !== 'hide';
       partnerA.root.visible = vis;
       partnerB.root.visible = vis;

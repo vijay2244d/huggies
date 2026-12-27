@@ -92,3 +92,4 @@ public/
 - **3D Engine:** [Three.js](https://threejs.org/) (`r172`)
 - **CC0 HDRIs, PBR Textures & Furniture/Plant Models:** [Poly Haven](https://polyhaven.com/)
 - **Custom Sculpted Models & GI Baking:** [Blender](https://www.blender.org/) (`5.3.1`) via scripts in `scripts/`
+- **Rigged Couple Characters (`partner_a.glb`, `partner_b.glb`):** Microsoft Rocketbox (MIT License — see `public/models/custom/ROCKETBOX-LICENSE.md`)
