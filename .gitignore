@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+
+# Local build/temp outputs
+dist/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Local version backups (490+ MB — excluded from GitHub)
+backups/
+
+# Nested starter repo folder (cloned separately by GitHub Desktop)
+oru life/
+
+# Large raw source PNGs at project root (cropped 16:9 versions live in public/references/)
+/living area.png
+/kitchen.png
+/staircase.png
+/staircase 2.png
+/bedroom.png
+
+# Personal photos & copyrighted audio (keep README.txt guides tracked)
+public/assets/music/*.mp3
+public/assets/music/*.wav
+public/assets/music/*.ogg
+public/assets/music/*.m4a
+public/assets/audio/*.mp3
+public/assets/audio/*.wav
+public/assets/audio/*.ogg
+public/assets/audio/*.m4a
+public/assets/portraits/*.jpg
+public/assets/portraits/*.jpeg
+public/assets/portraits/*.png
+public/assets/portraits/*.webp
+
+# Optional user-downloaded login-gated character FBX files (keep sculpted furniture GLBs tracked)
+public/models/custom/*.fbx

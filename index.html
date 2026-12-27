@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Our Future Home — Interactive 3D POV Walkthrough</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.min.js",
+        "three/addons/": "/vendor/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-host"></div>
+
+  <!-- Welcome / Pointer Lock overlay -->
+  <div id="intro-overlay" class="overlay">
+    <div class="intro-card">
+      <div class="eyebrow">INTERACTIVE 3D ARCHITECTURE • POV</div>
+      <h1>Our Future Home</h1>
+      <p class="subtitle">
+        Walk freely through your living room, sunlit skylight kitchen, curved oak staircase
+        with your portrait wall &amp; custom step audio, and calm first-floor bedroom —
+        from soft morning daylight to romantic night lamplight.
+      </p>
+      <div class="intro-actions">
+        <button id="btn-enter" class="btn primary">Enter House (Free-Roam)</button>
+        <button id="btn-tour-start" class="btn ghost">Watch Cinematic Tour</button>
+      </div>
+      <div class="controls-strip">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>Mouse</kbd> Look</span>
+        <span><kbd>Shift</kbd> Walk Faster</span>
+        <span><kbd>N</kbd> Day / Night</span>
+        <span><kbd>T</kbd> Auto-Tour</span>
+        <span><kbd>Esc</kbd> Menu</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimal top bar HUD -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-top-left">
+      <div id="room-badge" class="pill room-pill">Living Room</div>
+      <div id="step-indicator" class="pill step-pill hidden">Step 1 / 18</div>
+      <div id="music-pill" class="pill music-pill hidden">♪</div>
+    </div>
+
+    <div class="hud-top-right">
+      <button id="btn-day" class="pill toggle-btn" title="Morning Sunlight">☀ Morning</button>
+      <button id="btn-dusk" class="pill toggle-btn" title="Golden Dusk">◐ Dusk</button>
+      <button id="btn-night" class="pill toggle-btn" title="Cozy Night Lamplight">☾ Night</button>
+      <button id="btn-settings" class="pill toggle-btn" title="Portrait, Audio & Tour">⚙ Controls</button>
+    </div>
+
+    <!-- Subtle reticle & interactive prompt (Our Diary / Bedroom Door) -->
+    <div id="crosshair" class="crosshair"></div>
+    <div id="interact-prompt" class="interact-prompt hidden">Click to open Our Diary ↗</div>
+
+    <!-- Bottom gentle hint / quick room jump -->
+    <div class="hud-bottom">
+      <div class="quick-nav">
+        <button data-jump="doorstep" class="nav-chip">Doorstep</button>
+        <button data-jump="living" class="nav-chip">Living</button>
+        <button data-jump="kitchen" class="nav-chip">Kitchen</button>
+        <button data-jump="stairs" class="nav-chip">Staircase</button>
+        <button data-jump="bedroom" class="nav-chip">Bedroom</button>
+        <button id="btn-tour" class="nav-chip tour-chip">▶ Tour</button>
+      </div>
+      <div class="hint-line">Click scene to look • <kbd>WASD</kbd> move • <kbd>Esc</kbd> cursor &amp; uploads</div>
+    </div>
+  </div>
+
+  <!-- Slide-out Settings Drawer (Portrait upload, Footstep MP3 upload, Time slider, Reference view) -->
+  <aside id="drawer" class="drawer hidden">
+    <div class="drawer-header">
+      <h2>Home Studio</h2>
+      <button id="btn-close-drawer" class="icon-btn" aria-label="Close">×</button>
+    </div>
+
+    <section class="drawer-section">
+      <label class="section-label">Time of Day (<span id="time-readout">Morning</span>)</label>
+      <input id="time-slider" type="range" min="0" max="1" step="0.005" value="0.08" />
+      <div class="slider-labels">
+        <span>Morning</span>
+        <span>Golden Dusk</span>
+        <span>Cozy Night</span>
+      </div>
+      <div class="cal-grid" style="margin-top:12px;">
+        <label class="mini-label">Bedroom Lights</label>
+        <select id="bedroom-light-mode" class="mini-select">
+          <option value="glow" selected>Romantic Glow (Auto)</option>
+          <option value="bright">Warm Bright</option>
+          <option value="soft">Candle Soft</option>
+          <option value="off">Off</option>
+        </select>
+
+        <label class="mini-label">Companion Dog</label>
+        <select id="dog-mode" class="mini-select">
+          <option value="follow" selected>Follow Me</option>
+          <option value="stay">Stay Here</option>
+        </select>
+
+        <label class="mini-label">Future Couple</label>
+        <select id="couple-mode" class="mini-select">
+          <option value="routine" selected>Full Living Day (Chores + Sleep)</option>
+          <option value="fight">Fight &amp; Make Up (Marakkavillaye)</option>
+          <option value="couch">Sit &amp; Chat on Couch</option>
+          <option value="sleep">Go to Bedroom &amp; Sleep</option>
+          <option value="hide">Hidden</option>
+        </select>
+
+        <label class="mini-label">Dialogue Bubbles</label>
+        <select id="bubble-mode" class="mini-select">
+          <option value="show" selected>Show Above Characters</option>
+          <option value="hide">Hidden</option>
+        </select>
+
+        <label class="mini-label">Living Room TV</label>
+        <select id="tv-mode" class="mini-select">
+          <option value="fireplace" selected>Ambient Fireplace</option>
+          <option value="art">Sunset Frame Art</option>
+          <option value="off">Off (Matte Screen)</option>
+        </select>
+
+        <label class="mini-label">Camera Lens</label>
+        <select id="lens-mode" class="mini-select">
+          <option value="photo" selected>24mm Architectural</option>
+          <option value="clean">Clean Digital</option>
+        </select>
+
+        <label class="mini-label">Ambience Audio</label>
+        <select id="ambience-mode" class="mini-select">
+          <option value="soft" selected>Soft Nature + Hearth</option>
+          <option value="full">Full Immersive</option>
+          <option value="off">Muted</option>
+        </select>
+
+        <label class="mini-label">Render Quality</label>
+        <select id="quality-mode" class="mini-select">
+          <option value="high">High (4K + GTAO + Glass)</option>
+          <option value="medium" selected>Medium (Smooth Laptop Default)</option>
+          <option value="low">Low (Ultra Fast Mode)</option>
+        </select>
+
+        <label class="mini-label">Shadow Quality</label>
+        <select id="shadow-mode" class="mini-select">
+          <option value="high">High (4K Soft)</option>
+          <option value="balanced" selected>Balanced (2K Fast)</option>
+        </select>
+      </div>
+      <div id="custom-char-status" class="file-status">Characters: using built-in animated couple &amp; dog (drop <code>partner_a.glb</code>, <code>partner_b.glb</code> in <code>public/models/custom/</code> to upgrade)</div>
+    </section>
+
+    <section class="drawer-section">
+      <label class="section-label">Staircase Wall Portrait Gallery (5 Frames)</label>
+      <p class="section-help">Select 1–5 photos to showcase up the curved staircase wall — or drop them into <code>public/assets/portraits/</code>. Saved automatically.</p>
+      <div class="btn-row">
+        <label class="upload-btn">
+          <input id="input-portrait" type="file" accept="image/*" multiple hidden />
+          Upload Portraits
+        </label>
+        <button id="btn-clear-portraits" class="mini-btn danger-btn">Clear</button>
+      </div>
+      <div id="portrait-thumbs" class="thumb-strip"></div>
+      <div id="portrait-status" class="file-status">5 ready gallery frames awaiting your photos</div>
+    </section>
+
+    <section class="drawer-section">
+      <label class="section-label">Footstep Sound &amp; Calibration (.MP3)</label>
+      <p class="section-help">Upload once — auto-trims silence &amp; calibrates seamlessly across the staircase and every room you walk through.</p>
+      <div class="btn-row">
+        <label class="upload-btn">
+          <input id="input-audio" type="file" accept="audio/*" hidden />
+          Upload Step MP3
+        </label>
+        <button id="btn-clear-audio" class="mini-btn danger-btn">Reset</button>
+      </div>
+      <div class="cal-grid">
+        <label class="mini-label">Apply to</label>
+        <select id="audio-mode" class="mini-select">
+          <option value="all" selected>Stairs + Whole House</option>
+          <option value="stairs">Staircase Only</option>
+        </select>
+
+        <label class="mini-label">Volume (<span id="val-volume">90%</span>)</label>
+        <input id="audio-volume" type="range" min="0" max="1.5" step="0.05" value="0.9" />
+
+        <label class="mini-label">Start Trim (<span id="val-trim">0 ms</span>)</label>
+        <input id="audio-trim" type="range" min="0" max="500" step="5" value="0" />
+
+        <label class="mini-label">Walk Speed (<span id="val-speed">Calm</span>)</label>
+        <input id="walk-speed" type="range" min="0.5" max="1.8" step="0.05" value="1.0" />
+
+        <label class="mini-label">Step Cadence (<span id="val-cadence">1.00×</span>)</label>
+        <input id="audio-cadence" type="range" min="0.6" max="1.5" step="0.05" value="1.0" />
+
+        <label class="mini-label">Pitch / Weight (<span id="val-pitch">1.00×</span>)</label>
+        <input id="audio-pitch" type="range" min="0.7" max="1.35" step="0.02" value="1.0" />
+      </div>
+      <div class="test-row">
+        <button id="btn-test-stair" class="mini-btn">Test Stair</button>
+        <button id="btn-test-oak" class="mini-btn">Test Floor</button>
+        <button id="btn-test-stone" class="mini-btn">Test Foyer</button>
+      </div>
+      <div id="audio-status" class="file-status">Calibrated oak/stone fallback active</div>
+    </section>
+
+    <section class="drawer-section">
+      <label class="section-label">House Music &amp; Situation Selector</label>
+      <p class="section-help">Drop your copy of <strong>Marakkavillaye (Jersey)</strong> into <code>public/assets/music/reconcile.mp3</code> or upload below. The couple automatically plays it on the turntable to make up after a fight (gentle chord fallback active until uploaded).</p>
+      <div class="btn-row">
+        <label class="upload-btn">
+          <input id="input-music-reconcile" type="file" accept="audio/*" hidden />
+          Upload Marakkavillaye MP3
+        </label>
+        <button id="btn-music-mute" class="mini-btn">Mute</button>
+      </div>
+      <div class="cal-grid">
+        <label class="mini-label">Music Mood</label>
+        <select id="music-mood" class="mini-select">
+          <option value="auto" selected>Auto (By Situation)</option>
+          <option value="reconcile">Marakkavillaye (Reconcile)</option>
+          <option value="morning">Morning Calm</option>
+          <option value="romantic">Golden Dusk / Romantic</option>
+          <option value="sleep">Quiet Sleep</option>
+        </select>
+
+        <label class="mini-label">Music Volume (<span id="val-music-vol">55%</span>)</label>
+        <input id="music-volume" type="range" min="0" max="1" step="0.02" value="0.55" />
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <label class="upload-btn" style="padding:7px 10px;font-size:11px;">
+          <input id="input-music-morning" type="file" accept="audio/*" hidden />
+          Morning MP3
+        </label>
+        <label class="upload-btn" style="padding:7px 10px;font-size:11px;">
+          <input id="input-music-romantic" type="file" accept="audio/*" hidden />
+          Romantic MP3
+        </label>
+        <label class="upload-btn" style="padding:7px 10px;font-size:11px;">
+          <input id="input-music-sleep" type="file" accept="audio/*" hidden />
+          Sleep MP3
+        </label>
+      </div>
+      <div id="music-status" class="file-status">Ready — upload MP3 or trigger Fight &amp; Make Up</div>
+    </section>
+
+    <section class="drawer-section">
+      <label class="section-label">Our Diary Book Website Link</label>
+      <p class="section-help">Paste your diary website URL — clicking the gold-embossed <strong>OUR DIARY</strong> book on the living room bench opens it directly.</p>
+      <div class="btn-row">
+        <input id="input-diary-url" type="url" class="url-input" placeholder="https://your-diary-site.com" />
+        <button id="btn-open-diary" class="mini-btn">Open ↗</button>
+      </div>
+      <div id="diary-status" class="file-status">Paste your website URL above to connect the book</div>
+    </section>
+
+    <section class="drawer-section">
+      <label class="section-label">Your 16:9 Room References</label>
+      <div class="ref-grid">
+        <img src="/references/living_room_16x9.jpg" alt="Living Room reference" />
+        <img src="/references/kitchen_16x9.jpg" alt="Kitchen reference" />
+        <img src="/references/staircase_16x9.jpg" alt="Staircase reference" />
+        <img src="/references/bedroom_16x9.jpg" alt="Bedroom reference" />
+      </div>
+    </section>
+  </aside>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

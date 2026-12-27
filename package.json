@@ -1,0 +1,13 @@
+{
+  "name": "future-home-3d",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  }
+}
