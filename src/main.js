@@ -15,6 +15,13 @@ import { AmbianceEngine } from './ambiance.js';
 import { HouseMusicPlayer } from './musicPlayer.js';
 import { saveSetting, loadSetting, deleteSetting } from './storage.js';
 import { HOUSE, evaluateWalkable, isBlocked, ROOM_PRESETS } from './config.js';
+import {
+  Pendulum,
+  AeroCurtain,
+  CantileverTree,
+  DustField,
+  RigidBall,
+} from './physics.js';
 
 // ------------------------------------------------------------------
 // 1. Renderer, Scene & Camera
@@ -139,11 +146,13 @@ const {
   giBounceMats,
   curtains,
   swayPendants,
+  dogBall,
   placeholders,
   interactables: houseInteractables,
   updateElectronics,
   updateBedroomDoor,
   toggleBedroomDoor,
+  nudgeBedroomDoor,
   setBedroomDoorOpen,
   setOnDoorLatch,
   isBedroomDoorOpen,
@@ -355,6 +364,43 @@ const moteMat = new THREE.PointsMaterial({
 const motes = new THREE.Points(moteGeo, moteMat);
 scene.add(motes);
 
+// Analytical real-world physics bodies (symplectic Euler, zero per-frame allocations)
+const dustField = new DustField(motePos, moteCount);
+const treePhysics = swayingCrowns.map((item) => new CantileverTree({ phase: item.phase }));
+const curtainPhysics = curtains.map((c) => new AeroCurtain({
+  phase: c.phase,
+  baseRotY: c.baseX !== undefined ? Math.PI / 2 : 0,
+}));
+const pendulumPhysics = swayPendants.map((sp) => new Pendulum({
+  length: sp.length || 0.78,
+  damping: 0.55,
+  phase: sp.phase,
+  draftAmp: sp.amp * 1.4,
+}));
+const dogBallPhys = new RigidBall({
+  x: dogBall.position.x,
+  y: dogBall.position.y,
+  z: dogBall.position.z,
+  radius: 0.075,
+  mass: 0.18,
+  getFloorInfo: (bx, bz, by) => evaluateWalkable(bx, bz, by),
+  isBlocked: (nx, nz, px, pz, fy, doorOpen) => isBlocked(nx, nz, px, pz, fy, doorOpen),
+  getSurface: (bx, bz, onStair) => getSurface(bx, bz, onStair),
+});
+const ballRollAxis = new THREE.Vector3();
+const ballRollQuat = new THREE.Quaternion();
+const ballStateForDog = {
+  x: dogBallPhys.x,
+  y: dogBallPhys.y,
+  z: dogBallPhys.z,
+  vx: 0,
+  vz: 0,
+  nudge(dx, dz) {
+    dogBallPhys.kick(dx, dz, 0.24, 0.08);
+    audio.playStep('oak', 0.22);
+  },
+};
+
 // Main directional Sun / Moon light (tightened ±8.2m frustum gives ~55% sharper shadows at zero GPU cost!)
 const sunLight = new THREE.DirectionalLight(0xfff0d2, 2.55);
 sunLight.position.set(-5.8, 7.8, -14.5);
@@ -554,15 +600,19 @@ function applyTextureToSlot(slotIdx, tex, previewUrl) {
   slot.material.map = tex;
   slot.material.needsUpdate = true;
 
-  // Preserve original aspect ratio cleanly inside the warm-lit museum frame
+  // Resize entire oak frame, cream matte, sconce & photo plane tightly to match the picture's exact aspect ratio
   const img = tex.image;
   if (img && img.width && img.height) {
     const ratio = img.width / img.height;
-    const frameRatio = slot.maxW / slot.maxH;
-    if (ratio > frameRatio) {
-      slot.mesh.scale.set(1, (slot.maxW / ratio) / slot.maxH, 1);
+    if (slot.fitToAspect) {
+      slot.fitToAspect(ratio);
     } else {
-      slot.mesh.scale.set((slot.maxH * ratio) / slot.maxW, 1, 1);
+      const frameRatio = slot.maxW / slot.maxH;
+      if (ratio > frameRatio) {
+        slot.mesh.scale.set(1, (slot.maxW / ratio) / slot.maxH, 1);
+      } else {
+        slot.mesh.scale.set((slot.maxH * ratio) / slot.maxW, 1, 1);
+      }
     }
   }
   slotPreviewUrls[slotIdx] = previewUrl || null;
@@ -573,7 +623,8 @@ function clearPortraits() {
   portraitSlots.forEach((slot, i) => {
     slot.material.map = slot.defaultTex;
     slot.material.needsUpdate = true;
-    slot.mesh.scale.set(1, 1, 1);
+    if (slot.fitToAspect) slot.fitToAspect(slot.maxW / slot.maxH);
+    else slot.mesh.scale.set(1, 1, 1);
     slotPreviewUrls[i] = null;
   });
   renderThumbStrip();
@@ -874,6 +925,12 @@ function handleInteract(type) {
     openDiaryWebsite();
   } else if (type === 'bedroomDoor') {
     toggleBedroomDoor();
+  } else if (type === 'ball') {
+    // Kick/toss the leather fetch ball forward along your view direction (Newton's 2nd law impulse)
+    const dirX = -Math.sin(camera.rotation.y);
+    const dirZ = -Math.cos(camera.rotation.y);
+    dogBallPhys.kick(dirX, dirZ, 0.62, 0.34);
+    audio.playStep('oak', 0.38);
   }
 }
 
@@ -1069,6 +1126,8 @@ document.getElementById('bedroom-light-mode').addEventListener('change', (e) => 
 document.getElementById('dog-mode').addEventListener('change', (e) => {
   life.setDogFollow(e.target.value === 'follow');
 });
+const coupleActivityEl = document.getElementById('couple-activity');
+let lastActivityLabel = '';
 document.getElementById('couple-mode').addEventListener('change', (e) => {
   life.setCoupleMode(e.target.value);
 });
@@ -1218,26 +1277,78 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
 
-  // Living architectural motion: gentle breeze in olive canopies, sheer curtains, OLED fireplace/turntable & sunlit dust motes
+  // Living architectural physics: buoyancy steam, flywheel turntable, cantilever wind gusts,
+  // aeroelastic curtains, simple pendulums, Brownian dust convection & rigid fetch ball!
   updateElectronics(elapsed, dt);
-  for (const item of swayingCrowns) {
-    item.crown.rotation.z = Math.sin(elapsed * 0.55 + item.phase) * 0.018;
-    item.crown.rotation.x = Math.cos(elapsed * 0.42 + item.phase) * 0.012;
+  for (let i = 0; i < swayingCrowns.length; i++) {
+    const tp = treePhysics[i];
+    tp.step(dt, elapsed);
+    swayingCrowns[i].crown.rotation.z = tp.bendZ;
+    swayingCrowns[i].crown.rotation.x = tp.bendX;
   }
-  for (const c of curtains) {
-    c.mesh.rotation.y = (c.baseX !== undefined ? Math.PI / 2 : 0) + Math.sin(elapsed * 0.65 + c.phase) * 0.016 + Math.sin(elapsed * 1.45 + c.phase * 1.7) * 0.006;
+  const activeVelX = tourActive ? 0 : player.velX;
+  const activeVelZ = tourActive ? 0 : player.velZ;
+  const activeSpd = Math.hypot(activeVelX, activeVelZ);
+
+  for (let i = 0; i < curtains.length; i++) {
+    const c = curtains[i];
+    const cp = curtainPhysics[i];
+    // Player brush-by air push when walking past a sheer curtain
+    if (!tourActive && activeSpd > 0.25) {
+      const cx = c.baseX !== undefined ? c.baseX : c.mesh.position.x;
+      const cz = c.baseZ !== undefined ? c.baseZ : c.mesh.position.z;
+      if (Math.hypot(player.x - cx, player.z - cz) < 1.15 && Math.abs(camera.position.y - c.mesh.position.y) < 1.8) {
+        cp.impulse((c.baseX !== undefined ? activeVelZ : activeVelX) * dt * 0.85);
+      }
+    }
+    c.mesh.rotation.y = cp.step(dt, elapsed);
   }
-  // Barely perceptible natural air-draft sway on suspended pendant lamp
-  for (const sp of swayPendants) {
-    sp.mesh.position.x = sp.baseX + Math.sin(elapsed * 0.85 + sp.phase) * sp.amp;
+  // Ceiling-anchored simple pendulums (cord + shade + light swing as one rigid body!)
+  for (let i = 0; i < swayPendants.length; i++) {
+    const sp = swayPendants[i];
+    const pend = pendulumPhysics[i];
+    if (!tourActive && activeSpd > 0.2) {
+      const d = Math.hypot(player.x - sp.baseX, player.z - sp.baseZ);
+      if (d < 1.35 && Math.abs(camera.position.y - sp.baseY) < 1.4) {
+        pend.impulse(activeVelX * dt * 0.35, activeVelZ * dt * 0.35);
+      }
+    }
+    pend.step(dt, elapsed);
+    if (sp.pivot) {
+      // Right-hand rule: +thetaX (+X sway) => +rotZ, +thetaZ (+Z sway) => -rotX
+      sp.pivot.rotation.set(-pend.thetaZ, 0, pend.thetaX);
+    } else {
+      sp.mesh.position.x = sp.baseX + Math.sin(pend.thetaX) * pend.length;
+      sp.mesh.position.z = sp.baseZ + Math.sin(pend.thetaZ) * pend.length;
+    }
   }
-  const mp = moteGeo.attributes.position;
-  for (let i = 0; i < moteCount; i++) {
-    let my = mp.getY(i) + dt * 0.025 * Math.sin(elapsed * 0.35 + i);
-    if (my > 5.4) my = 0.6;
-    mp.setY(i, my);
+  // Gentle breeze push if player brushes past open Bedroom Door
+  if (!tourActive && isBedroomDoorOpen() && activeSpd > 0.25 && Math.abs(player.floorY - HOUSE.firstFloorY) < 0.8) {
+    if (Math.hypot(player.x - 0.4, player.z - 1.72) < 1.0) {
+      nudgeBedroomDoor(activeVelX * dt * 0.45);
+    }
   }
-  mp.needsUpdate = true;
+  dustField.step(moteGeo.attributes.position, dt, elapsed);
+
+  // Interactive fetch ball: player collision momentum, gravity, Coulomb friction, elastic bounce & no-slip rolling!
+  if (!tourActive && dogBallPhys.collidePlayer(player.x, player.smoothFloorY, player.z, player.velX, player.velZ, HOUSE.playerRadius)) {
+    audio.playStep('oak', 0.28);
+  }
+  const ballStep = dogBallPhys.step(dt, isBedroomDoorOpen());
+  dogBall.position.set(dogBallPhys.x, dogBallPhys.y, dogBallPhys.z);
+  if (dogBallPhys.rollAngle > 0.0001) {
+    ballRollAxis.set(dogBallPhys.rollAxisX, 0, dogBallPhys.rollAxisZ);
+    ballRollQuat.setFromAxisAngle(ballRollAxis, dogBallPhys.rollAngle);
+    dogBall.quaternion.premultiply(ballRollQuat);
+  }
+  if (ballStep.bounced && dogBallPhys.speed > 0.35) {
+    audio.playStep(ballStep.surfKey === 'rug' ? 'oak' : ballStep.surfKey, Math.min(0.42, dogBallPhys.speed * 0.14));
+  }
+  ballStateForDog.x = dogBallPhys.x;
+  ballStateForDog.y = dogBallPhys.y;
+  ballStateForDog.z = dogBallPhys.z;
+  ballStateForDog.vx = dogBallPhys.vx;
+  ballStateForDog.vz = dogBallPhys.vz;
 
   if (tourActive) {
     tourProgress = Math.min(1, tourProgress + dt * 0.018); // calm ~56s Morning -> Night POV cinema tour
@@ -1422,9 +1533,16 @@ function animate() {
   updateBedroomDoor(dt);
   const activeYaw = tourActive ? camera.rotation.y : player.yaw;
   const activeFloorY = tourActive ? Math.max(0, camera.position.y - HOUSE.eyeHeight) : player.smoothFloorY;
-  life.update(dt, elapsed, camera.position, activeYaw, activeFloorY, isBedroomDoorOpen(), timeOfDay, getTvMode());
+  life.update(dt, elapsed, camera.position, activeYaw, activeFloorY, isBedroomDoorOpen(), timeOfDay, getTvMode(), ballStateForDog);
+  if (coupleActivityEl) {
+    const act = life.getActivityLabel();
+    if (act !== lastActivityLabel) {
+      lastActivityLabel = act;
+      coupleActivityEl.textContent = `Now: ${act}`;
+    }
+  }
 
-  // Subtle interactive prompt when aiming at "Our Diary" book or Bedroom Door
+  // Subtle interactive prompt when aiming at "Our Diary" book, Bedroom Door, or Fetch Ball
   if (!tourActive && introOverlay.classList.contains('hidden') && drawer.classList.contains('hidden')) {
     raycaster.setFromCamera(centerNdc, camera);
     const hits = raycaster.intersectObjects(interactTargets, false);
@@ -1434,7 +1552,9 @@ function animate() {
       interactPrompt.textContent =
         hoveredInteract === 'diary'
           ? 'Click or press E — Open Our Diary ↗'
-          : `Click or press E — ${isBedroomDoorOpen() ? 'Close' : 'Open'} Bedroom Door`;
+          : hoveredInteract === 'ball'
+            ? 'Click or press E — Kick Fetch Ball'
+            : `Click or press E — ${isBedroomDoorOpen() ? 'Close' : 'Open'} Bedroom Door`;
     } else {
       hoveredInteract = null;
       interactPrompt.classList.add('hidden');

@@ -29,6 +29,8 @@ oru life/
 /staircase.png
 /staircase 2.png
 /bedroom.png
+/portraits/
+/our_future_home_share.zip
 
 # Personal photos & copyrighted audio (keep README.txt guides tracked)
 public/assets/music/*.mp3
@@ -43,6 +45,10 @@ public/assets/portraits/*.jpg
 public/assets/portraits/*.jpeg
 public/assets/portraits/*.png
 public/assets/portraits/*.webp
+public/assets/bedroom/*.jpg
+public/assets/bedroom/*.jpeg
+public/assets/bedroom/*.png
+public/assets/bedroom/*.webp
 
 # Optional user-downloaded login-gated character FBX files (keep sculpted furniture GLBs tracked)
 public/models/custom/*.fbx

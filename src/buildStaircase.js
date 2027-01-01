@@ -279,6 +279,8 @@ function makeSlotPlaceholderTexture(slotNum) {
     mesh.position.z = 0.038;
     pGroup.add(mesh);
 
+    const sconceBaseW = Math.min(0.54, cfg.w * 0.65);
+    const sconceGlowBaseW = Math.min(0.48, cfg.w * 0.58);
     // Brass museum picture sconce lighting every portrait warmly
     const sconceArm = new THREE.Mesh(
       new THREE.BoxGeometry(0.055, 0.024, 0.16),
@@ -287,22 +289,23 @@ function makeSlotPlaceholderTexture(slotNum) {
     sconceArm.position.set(0, frameH / 2 + 0.08, 0.07);
     pGroup.add(sconceArm);
     const sconceBar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.014, Math.min(0.54, cfg.w * 0.65), 10),
+      new THREE.CylinderGeometry(0.014, 0.014, sconceBaseW, 10),
       mats.brushedBronze
     );
     sconceBar.rotation.z = Math.PI / 2;
     sconceBar.position.set(0, frameH / 2 + 0.08, 0.15);
     pGroup.add(sconceBar);
     const sconceGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.min(0.48, cfg.w * 0.58), 0.011, 0.016),
+      new THREE.BoxGeometry(sconceGlowBaseW, 0.011, 0.016),
       mats.ledWarm
     );
     sconceGlow.position.set(0, frameH / 2 + 0.066, 0.15);
     pGroup.add(sconceGlow);
 
     // Add real point lights on hero + alternate frames for warm glow & crisp GPU performance
+    let pLight = null;
     if (idx === 0 || idx === 2 || idx === 4) {
-      const pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
+      pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
       pLight.position.set(0, frameH / 2 - 0.05, 0.48);
       pGroup.add(pLight);
       warmLights.push({
@@ -310,6 +313,36 @@ function makeSlotPlaceholderTexture(slotNum) {
         baseDay: idx === 2 ? 0.65 : 0.42,
         baseNight: idx === 2 ? 2.9 : 2.1,
       });
+    }
+
+    const baseMatteW = frameW - 0.1;
+    const baseMatteH = frameH - 0.1;
+    const matteBorder = 0.045;
+    const frameBorder = 0.045;
+
+    // Resize photo plane, cream matte, oak frame & museum sconce tightly to ANY photo aspect ratio!
+    function fitToAspect(ratio) {
+      if (!ratio || !Number.isFinite(ratio) || ratio <= 0) return;
+      const frameRatio = cfg.w / cfg.h;
+      const imgW = ratio > frameRatio ? cfg.w : cfg.h * ratio;
+      const imgH = ratio > frameRatio ? cfg.w / ratio : cfg.h;
+      const mW = imgW + matteBorder * 2;
+      const mH = imgH + matteBorder * 2;
+      const fW = mW + frameBorder * 2;
+      const fH = mH + frameBorder * 2;
+
+      mesh.scale.set(imgW / cfg.w, imgH / cfg.h, 1);
+      matte.scale.set(mW / baseMatteW, mH / baseMatteH, 1);
+      frameOuter.scale.set(fW / frameW, fH / frameH, 1);
+
+      const topY = fH / 2;
+      sconceArm.position.y = topY + 0.08;
+      sconceBar.position.y = topY + 0.08;
+      sconceGlow.position.y = topY + 0.066;
+      const targetBarW = Math.max(0.24, Math.min(0.54, imgW * 0.68));
+      sconceBar.scale.set(1, targetBarW / sconceBaseW, 1); // rotated Z=90°, local Y runs horizontally!
+      sconceGlow.scale.set(Math.max(0.2, Math.min(0.48, imgW * 0.6)) / sconceGlowBaseW, 1, 1);
+      if (pLight) pLight.position.y = topY - 0.05;
     }
 
     g.add(pGroup);
@@ -321,6 +354,7 @@ function makeSlotPlaceholderTexture(slotNum) {
       maxW: cfg.w,
       maxH: cfg.h,
       group: pGroup,
+      fitToAspect,
     });
   });
 

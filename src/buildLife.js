@@ -1016,14 +1016,21 @@ export function buildLife(scene, mats, maxAniso = 8) {
     };
   }
 
-  // Full Living Day Cycle (108s loop):
-  // 0-22s: Sit & converse warmly on couch -> 22-56s: Independent chores around house
-  // 56-74s: Climb 18-step curved staircase past portraits & open Bedroom Door -> 74-96s: Sleep in Bedroom bed
-  // 96-108s: Wake up, descend curved staircase, return to living room!
+  // Seamless Automatic Life Flow (192s loop — zero manual mode switching needed!):
+  // 0–22s:    Sit & chat warmly on the couch
+  // 22–56s:   Independent household chores (water olive tree, espresso, cook, island prep)
+  // 56–64s:   Walk back smoothly into Living Room
+  // 64–122s:  Emotional disagreement -> hurt silence -> HE plays "Marakkavillaye" -> reconciles on couch
+  // 122–134s: Walk cleanly around diary bench to curved staircase
+  // 134–147s: Climb 18-step curved staircase past portraits & enter Bedroom (auto-opens door)
+  // 147–171s: Sleep peacefully together in canopy bed
+  // 171–192s: Wake up, descend curved staircase, return cleanly to couch for the next day!
+  const DAY_CYCLE = 192;
   let sleepForceTime = 0;
+  let currentActivityLabel = 'Couch Chat';
 
   function evalRoutineA(t) {
-    const c = t % 108;
+    const c = t % DAY_CYCLE;
     if (c < 22) return { pos: SEAT_A.pos, y: 0, yaw: SEAT_A.yaw, mode: 'sitChat' };
     if (c < 29) {
       const p = samplePath((c - 22) / 7, [[-3.34, 0, 0.84], [-4.1, 0, -1.3], [-4.45, 0, -2.95]]);
@@ -1035,29 +1042,60 @@ export function buildLife(scene, mats, maxAniso = 8) {
       return { pos: [p[0], p[2]], y: p[1], face: [6.2, -0.34], mode: 'walk' };
     }
     if (c < 56) return { pos: [5.25, -0.34], y: 0, face: [6.2, -0.34], mode: 'coffee' };
-    if (c < 62) {
-      const p = samplePath((c - 56) / 6, [[5.25, 0, -0.34], [0.8, 0, 1.0], [-1.65, 0, 2.15], [-1.65, 0, 2.8]]);
+    if (c < 64) {
+      // Walk cleanly south of island/divider, north of diary bench & around north end of sofa to meet him
+      const p = samplePath((c - 56) / 8, [
+        [5.25, 0, -0.34],
+        [5.05, 0, 0.78],
+        [0.85, 0, 0.92],
+        [-2.15, 0, 0.65],
+        [-2.55, 0, -0.78],
+        [-4.25, 0, -0.78],
+        [-4.25, 0, 0.72],
+      ]);
       return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
     }
-    if (c < 70) {
-      const p = stairPoint((c - 62) / 8, 1.65); // inner lane up the curved staircase!
+    if (c < 122) return evalFightScene(c - 64).a;
+    if (c < 134) {
+      // Walk cleanly north of diary bench toward bottom of curved staircase
+      const p = samplePath((c - 122) / 12, [
+        [-3.34, 0, 0.84],
+        [-2.25, 0, 0.82],
+        [-1.35, 0, 0.95],
+        [-1.35, 0, 2.15],
+        [-1.65, 0, 2.8],
+      ]);
+      return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
+    }
+    if (c < 142) {
+      const p = stairPoint((c - 134) / 8, 1.65); // inner lane up the curved staircase!
       return { pos: [p[0], p[2]], y: p[1], mode: 'stair' };
     }
-    if (c < 75) {
-      const p = samplePath((c - 70) / 5, [[1.65, FF, 2.8], [1.65, FF, 1.72], [-0.45, FF, 1.72], [-1.95, FF, -1.58], [-1.78, FF, -1.58]]);
+    if (c < 147) {
+      const p = samplePath((c - 142) / 5, [[1.65, FF, 2.8], [1.65, FF, 1.72], [-0.45, FF, 1.72], [-1.95, FF, -1.58], [-1.78, FF, -1.58]]);
       return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
     }
-    if (c < 96) return { pos: [BED_A.pos[0], BED_A.pos[2]], y: FF, yaw: BED_A.yaw, mode: 'sleep' };
-    if (c < 101) {
-      const p = samplePath((c - 96) / 5, [[-1.78, FF, -1.58], [-0.45, FF, 1.72], [1.65, FF, 1.72], [1.65, FF, 2.8]]);
+    if (c < 171) return { pos: [BED_A.pos[0], BED_A.pos[2]], y: FF, yaw: BED_A.yaw, mode: 'sleep' };
+    if (c < 176) {
+      const p = samplePath((c - 171) / 5, [[-1.78, FF, -1.58], [-0.45, FF, 1.72], [1.65, FF, 1.72], [1.65, FF, 2.8]]);
       return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
     }
-    const p = stairPoint(1 - (c - 101) / 7, 1.65); // walk smoothly back down!
-    return { pos: [p[0], p[2]], y: p[1], mode: 'stair' };
+    if (c < 184) {
+      const p = stairPoint(1 - (c - 176) / 8, 1.65); // walk smoothly back down!
+      return { pos: [p[0], p[2]], y: p[1], mode: 'stair' };
+    }
+    const p = samplePath((c - 184) / 8, [
+      [-1.65, 0, 2.8],
+      [-1.35, 0, 2.15],
+      [-1.35, 0, 0.95],
+      [-2.25, 0, 0.82],
+      [-3.34, 0, 0.84],
+    ]);
+    return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
   }
 
   function evalRoutineB(t) {
-    const c = t % 108;
+    const c = t % DAY_CYCLE;
     if (c < 22) return { pos: SEAT_B.pos, y: 0, yaw: SEAT_B.yaw, mode: 'sitChat' };
     if (c < 30) {
       const p = samplePath((c - 22) / 8, [[-3.34, 0, 1.56], [-1.2, 0, 0.98], [1.3, 0, 0.98], [5.18, 0, -1.62]]);
@@ -1068,26 +1106,55 @@ export function buildLife(scene, mats, maxAniso = 8) {
       const p = samplePath((c - 44) / 5, [[5.18, 0, -1.62], [2.55, 0, -0.32]]);
       return { pos: [p[0], p[2]], y: p[1], face: [3.25, -1.45], mode: 'walk' };
     }
-    if (c < 58) return { pos: [2.55, -0.32], y: 0, face: [3.25, -1.45], mode: 'prep' };
+    if (c < 56) return { pos: [2.55, -0.32], y: 0, face: [3.25, -1.45], mode: 'prep' };
     if (c < 64) {
-      const p = samplePath((c - 58) / 6, [[2.55, 0, -0.32], [0.8, 0, 1.0], [-2.02, 0, 2.1], [-2.02, 0, 2.8]]);
+      const p = samplePath((c - 56) / 8, [
+        [2.55, 0, -0.32],
+        [1.45, 0, 0.88],
+        [-0.95, 0, 0.92],
+        [-2.15, 0, 0.92],
+        [-2.25, 0, -0.95],
+        [-4.25, 0, -0.95],
+        [-4.85, 0, 1.25],
+        [-4.25, 0, 1.72],
+      ]);
       return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
     }
-    if (c < 72) {
-      const p = stairPoint((c - 64) / 8, 2.02); // staggered outer lane behind Partner A!
+    if (c < 122) return evalFightScene(c - 64).b;
+    if (c < 134) {
+      // Walk cleanly south of diary bench toward bottom of curved staircase
+      const p = samplePath((c - 122) / 12, [
+        [-3.34, 0, 1.56],
+        [-2.95, 0, 2.25],
+        [-2.35, 0, 2.25],
+        [-2.02, 0, 2.8],
+      ]);
+      return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
+    }
+    if (c < 142) {
+      const p = stairPoint((c - 134) / 8, 2.02); // staggered outer lane behind Partner A!
       return { pos: [p[0], p[2]], y: p[1], mode: 'stair' };
     }
-    if (c < 77) {
-      const p = samplePath((c - 72) / 5, [[2.02, FF, 2.8], [2.02, FF, 1.72], [-0.45, FF, 1.72], [-2.1, FF, -0.72], [-1.78, FF, -0.72]]);
+    if (c < 147) {
+      const p = samplePath((c - 142) / 5, [[2.02, FF, 2.8], [2.02, FF, 1.72], [-0.45, FF, 1.72], [-2.1, FF, -0.72], [-1.78, FF, -0.72]]);
       return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
     }
-    if (c < 96) return { pos: [BED_B.pos[0], BED_B.pos[2]], y: FF, yaw: BED_B.yaw, mode: 'sleep' };
-    if (c < 101) {
-      const p = samplePath((c - 96) / 5, [[-1.78, FF, -0.72], [-0.45, FF, 1.72], [2.02, FF, 1.72], [2.02, FF, 2.8]]);
+    if (c < 171) return { pos: [BED_B.pos[0], BED_B.pos[2]], y: FF, yaw: BED_B.yaw, mode: 'sleep' };
+    if (c < 176) {
+      const p = samplePath((c - 171) / 5, [[-1.78, FF, -0.72], [-0.45, FF, 1.72], [2.02, FF, 1.72], [2.02, FF, 2.8]]);
       return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
     }
-    const p = stairPoint(1 - (c - 101) / 7, 2.02);
-    return { pos: [p[0], p[2]], y: p[1], mode: 'stair' };
+    if (c < 184) {
+      const p = stairPoint(1 - (c - 176) / 8, 2.02);
+      return { pos: [p[0], p[2]], y: p[1], mode: 'stair' };
+    }
+    const p = samplePath((c - 184) / 8, [
+      [-2.02, 0, 2.8],
+      [-2.35, 0, 2.25],
+      [-2.95, 0, 2.25],
+      [-3.34, 0, 1.56],
+    ]);
+    return { pos: [p[0], p[2]], y: p[1], mode: 'walk' };
   }
 
   // Peaceful horizontal sleeping pose resting cleanly ON TOP of the flat sleeping pillows (zero clipping / no floating arms!)
@@ -1364,7 +1431,7 @@ export function buildLife(scene, mats, maxAniso = 8) {
   group.add(dog.root);
   scene.add(group);
 
-  function update(dt, elapsed, camPos, camYaw, _playerFloorY, bedroomDoorOpen = true, timeOfDay = 0.08, tvMode = 'fireplace') {
+  function update(dt, elapsed, camPos, camYaw, _playerFloorY, bedroomDoorOpen = true, timeOfDay = 0.08, tvMode = 'fireplace', ball = null) {
     // 1. Update couple (default: warm sitting sofa conversation right in view!)
     if (coupleMode !== 'hide') {
       let stA, stB;
@@ -1383,16 +1450,30 @@ export function buildLife(scene, mats, maxAniso = 8) {
       } else if (coupleMode === 'sleep') {
         sleepForceTime += dt;
         // Walk up curved stairs straight to bed immediately & stay sleeping peacefully!
-        const tClimb = Math.min(90, 62 + sleepForceTime);
+        const tClimb = Math.min(160, 134 + sleepForceTime);
         stA = evalRoutineA(tClimb);
         stB = evalRoutineB(tClimb);
+        currentActivityLabel = stA.mode === 'sleep' ? 'Sleeping Upstairs' : 'Heading to Bedroom';
         if (stA.mode === 'sleep' && onMoodRequest) onMoodRequest('sleep');
       } else {
+        const c = elapsed % DAY_CYCLE;
         stA = evalRoutineA(elapsed);
         stB = evalRoutineB(elapsed);
-        // Auto-select fitting house music mood for the couple's current moment!
+        if (c < 22) currentActivityLabel = 'Couch Chat';
+        else if (c < 56) currentActivityLabel = 'Household Chores';
+        else if (c < 64) currentActivityLabel = 'Meeting in Living Room';
+        else if (c < 82) currentActivityLabel = 'Argument';
+        else if (c < 107) currentActivityLabel = 'Making Up (Marakkavillaye)';
+        else if (c < 122) currentActivityLabel = 'Reconciled on Couch';
+        else if (c < 147) currentActivityLabel = 'Heading Upstairs';
+        else if (c < 171) currentActivityLabel = 'Sleeping Upstairs';
+        else currentActivityLabel = 'New Morning';
+
+        // Auto-select fitting house music mood for every moment in the seamless flow!
         if (onMoodRequest) {
-          if (stA.mode === 'sleep') onMoodRequest('sleep');
+          if (c >= 82 && c < 134) onMoodRequest('reconcile');
+          else if (c >= 134 && c < 176) onMoodRequest('sleep');
+          else if (c >= 64 && c < 82) onMoodRequest('romantic');
           else if (timeOfDay >= 0.35 && timeOfDay < 0.72) onMoodRequest('romantic');
           else onMoodRequest('morning');
         }
@@ -1446,10 +1527,26 @@ export function buildLife(scene, mats, maxAniso = 8) {
       partnerB.bubble.mat.opacity = 0;
     }
 
-    // 2. Update companion dog with momentum, multi-ray feeler steering, stair grounding & real sitting pose!
+    // 2. Update companion dog with momentum, multi-ray feeler steering, stair grounding, fetch-ball play & sitting pose!
     const sideAngle = camYaw - Math.PI * 0.34;
-    const goalX = camPos.x - Math.sin(sideAngle) * 1.28;
-    const goalZ = camPos.z - Math.cos(sideAngle) * 1.28;
+    let goalX = camPos.x - Math.sin(sideAngle) * 1.28;
+    let goalZ = camPos.z - Math.cos(sideAngle) * 1.28;
+    let chasingBall = false;
+    if (ball && dog.follow && Math.abs(ball.y - dog.y) < 0.85) {
+      const ballDistToDog = Math.hypot(ball.x - dog.x, ball.z - dog.z);
+      const ballSpeed = Math.hypot(ball.vx, ball.vz);
+      if ((ballSpeed > 0.18 && ballDistToDog < 5.5) || (ballDistToDog < 1.6 && ballSpeed > 0.06)) {
+        goalX = ball.x;
+        goalZ = ball.z;
+        chasingBall = true;
+      }
+      // Gentle playful nose-nudge when the dog reaches a rolling fetch ball!
+      if (chasingBall && ballDistToDog < 0.44 && ball.nudge) {
+        const backX = camPos.x - ball.x;
+        const backZ = camPos.z - ball.z;
+        ball.nudge(backX, backZ);
+      }
+    }
 
     const canDogStep = (nx, nz) => {
       const walkInfo = evaluateWalkable(nx, nz, dog.y);
@@ -1471,9 +1568,11 @@ export function buildLife(scene, mats, maxAniso = 8) {
     const dz = goalZ - dog.z;
     const dist = Math.hypot(dx, dz);
 
-    if (dog.follow && dist > 0.42) {
+    if (dog.follow && dist > (chasingBall ? 0.28 : 0.42)) {
       const baseAngle = Math.atan2(dx, dz);
-      const speed = Math.min(1.68, Math.max(0.42, (dist - 0.25) * 0.92));
+      const speed = chasingBall
+        ? Math.min(2.1, Math.max(0.75, dist * 1.15))
+        : Math.min(1.68, Math.max(0.42, (dist - 0.25) * 0.92));
       const lookAhead = Math.min(0.45, Math.max(0.18, speed * 0.28));
       // Multi-ray feeler steering smoothly routes around sofa, island, divider & doorway!
       const offsets = [0, 0.48, -0.48, 0.96, -0.96, 1.4, -1.4];
@@ -1584,9 +1683,10 @@ export function buildLife(scene, mats, maxAniso = 8) {
     const distToPlayer = Math.hypot(camPos.x - dog.x, camPos.z - dog.z);
     dog.tailPivot.rotation.y = Math.sin(elapsed * (distToPlayer < 2.2 ? 9.5 : 4.5)) * (distToPlayer < 2.2 ? 0.42 : 0.22);
 
-    const toCamX = camPos.x - dog.x;
-    const toCamZ = camPos.z - dog.z;
-    const toCamY = camPos.y - (dog.y + 0.62);
+    const lookBall = ball && chasingBall;
+    const toCamX = (lookBall ? ball.x : camPos.x) - dog.x;
+    const toCamZ = (lookBall ? ball.z : camPos.z) - dog.z;
+    const toCamY = (lookBall ? ball.y : camPos.y) - (dog.y + 0.62);
     const worldAngle = Math.atan2(toCamX, toCamZ);
     let relHeadYaw = worldAngle - dog.yaw;
     while (relHeadYaw > Math.PI) relHeadYaw -= Math.PI * 2;
@@ -1736,7 +1836,10 @@ export function buildLife(scene, mats, maxAniso = 8) {
       onMoodRequest = fn;
     },
     setCoupleVisible(vis) {
-      this.setCoupleMode(vis ? 'couch' : 'hide');
+      this.setCoupleMode(vis ? 'routine' : 'hide');
+    },
+    getActivityLabel() {
+      return coupleMode === 'hide' ? 'Hidden' : currentActivityLabel;
     },
     setShowBubbles(val) {
       showBubbles = !!val;

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HOUSE } from './config.js';
 import { rBox, roundedBoxGeo, pillowGeo, cushionGeo, addContactShadow } from './geometry.js';
 import { buildLushGarden } from './buildGarden.js';
+import { BuoyancyParticle, RotationalFlywheel } from './physics.js';
 
 function box(w, h, d, mat, x, y, z, cast = true, receive = true) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -712,23 +713,25 @@ export function buildHouse(scene, mats) {
   house.add(panel);
 
   const steamWisps = [];
+  const vinylFlywheel = new RotationalFlywheel({
+    inertia: 0.14,
+    viscous: 0.18,
+    coulomb: 0.032,
+    motorTorque: 0.42,
+    targetOmega: 1.4,
+  });
   let tvMode = 'fireplace'; // 'fireplace' | 'art' | 'off'
   let tvLastDraw = -1;
   function updateElectronics(elapsed, dt) {
-    // Animate gentle thermal buoyancy steam rising from cooktop pot & espresso machine!
+    // Archimedes thermal buoyancy + Stokes drag steam rising from cooktop pot & espresso machine
     for (const w of steamWisps) {
-      const life = ((elapsed * 0.35 + w.phase) % 1.0);
-      w.sprite.position.set(
-        w.baseX + Math.sin(elapsed * 1.6 + w.phase) * 0.035 * life,
-        w.baseY + life * 0.52,
-        w.baseZ + Math.cos(elapsed * 1.3 + w.phase) * 0.03 * life
-      );
-      const s = 0.09 + life * 0.24;
-      w.sprite.scale.set(s, s * 1.15, 1);
-      w.sprite.material.opacity = Math.sin(life * Math.PI) * 0.26;
+      w.phys.step(dt, elapsed);
+      w.sprite.position.set(w.phys.x, w.phys.y, w.phys.z);
+      w.sprite.scale.set(w.phys.scale, w.phys.scale * 1.15, 1);
+      w.sprite.material.opacity = w.phys.opacity;
     }
-    // Smooth vinyl record spin when TV/media ambiance is active
-    if (tvMode !== 'off') vinyl.rotation.y += dt * 1.4;
+    // Newtonian rotational inertia: DC motor spin-up / bearing friction coast-down
+    vinyl.rotation.y = vinylFlywheel.step(dt, tvMode !== 'off');
 
     // Throttle GPU canvas texture upload to ~12 fps (big win on integrated GPUs; identical smooth flame!)
     if (tvLastDraw >= 0 && elapsed - tvLastDraw < 0.08) return;
@@ -802,22 +805,35 @@ export function buildHouse(scene, mats) {
   house.add(indoorTreeGroup);
   swayingCrowns.push({ crown: indCrown, phase: 2.5 });
 
-  // Sculptural ribbed saucer Akari paper pendant lamp
-  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.85, 8), mats.blackSteel);
-  cord.position.set(-3.7, GC - 0.42, -1.6);
-  house.add(cord);
+  // Sculptural ribbed saucer Akari paper pendant lamp mounted on ceiling-anchored pendulum pivot (L = 0.85 m)
+  const akariLen = 0.92;
+  const akariPivot = new THREE.Group();
+  akariPivot.position.set(-3.7, GC, -1.6);
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, akariLen, 8), mats.blackSteel);
+  cord.position.set(0, -akariLen * 0.5, 0);
+  akariPivot.add(cord);
   const akari = new THREE.Mesh(new THREE.SphereGeometry(0.56, 40, 24), mats.paperLamp);
   akari.scale.set(1.0, 0.38, 1.0);
-  akari.position.set(-3.7, GC - 0.92, -1.6);
-  house.add(akari);
+  akari.position.set(0, -akariLen, 0);
+  akariPivot.add(akari);
   const akariLight = new THREE.PointLight(0xffc57e, 1.0, 9.0, 1.6);
-  akariLight.position.set(-3.7, GC - 1.06, -1.6);
-  house.add(akariLight);
+  akariLight.position.set(0, -akariLen - 0.14, 0);
+  akariPivot.add(akariLight);
+  house.add(akariPivot);
   warmLights.push({ light: akariLight, baseDay: 0.18, baseNight: 3.6 });
 
-  // Subtle hanging pendant fixture sway handle (imperceptible real air-draft physics!)
+  // Ceiling-anchored simple pendulum handles (true cord+shade+light swing under gravity & air wakes!)
   const swayPendants = [
-    { mesh: akari, baseX: -3.7, phase: 0.4, amp: 0.012 },
+    {
+      pivot: akariPivot,
+      mesh: akari,
+      baseX: -3.7,
+      baseY: GC - akariLen,
+      baseZ: -1.6,
+      length: akariLen,
+      phase: 0.4,
+      amp: 0.012,
+    },
   ];
   addContactShadow(house, 3.25, 0.006, -1.45, 3.1, 1.65, 0.62);
   const island = new THREE.Group();
@@ -904,7 +920,19 @@ export function buildHouse(scene, mats) {
     sp.position.set(baseX, 1.12 + (i % 4) * 0.12, baseZ);
     sp.scale.setScalar(0.14);
     house.add(sp);
-    steamWisps.push({ sprite: sp, baseX, baseY: 1.12, baseZ, phase: i * 1.1 });
+    steamWisps.push({
+      sprite: sp,
+      phys: new BuoyancyParticle({
+        baseX,
+        baseY: 1.12,
+        baseZ,
+        phase: i * 1.1,
+        deltaT0: i < 4 ? 46 : 36, // boiling stockpot hotter than espresso cup!
+        cooling: i < 4 ? 0.68 : 0.85,
+        drag: 1.9,
+        lifeSpan: i < 4 ? 3.4 : 2.6,
+      }),
+    });
   }
   const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.036, 22), mats.blackSteel);
   pan.position.set(cabX + 0.02, 0.978, -1.44);
@@ -1616,11 +1644,48 @@ export function buildHouse(scene, mats) {
   sLeaf.rotation.y = Math.PI;
   house.add(sLeaf);
 
-  // 6. West Solid Wall beside Window — Framed Botanical Art + Woven Blanket Basket
-  const wArt = makeBedroomArt(0.76, 0.96, 2);
-  wArt.position.set(HOUSE.minX + 0.03, FF + 1.66, 1.88);
-  wArt.rotation.y = Math.PI / 2;
-  house.add(wArt);
+  // 6. West Solid Wall beside Window — Custom Bedroom Portrait fitted 1:1 to exact image ratio (ZERO crop / ZERO stretch!)
+  const wArtGroup = new THREE.Group();
+  wArtGroup.position.set(HOUSE.minX + 0.03, FF + 1.78, 1.88);
+  wArtGroup.rotation.y = Math.PI / 2;
+  const wBaseW = 0.76;
+  const wBaseH = 0.96;
+  const wFrame = rBox(wBaseW + 0.14, wBaseH + 0.14, 0.045, 0.008, mats.oakWood, 0, 0, 0, true, true, 1);
+  const wMatte = rBox(wBaseW + 0.06, wBaseH + 0.06, 0.014, 0.004, mats.linenCream, 0, 0, 0.02, false, false, 1);
+  const wFaceMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#eae1d4'),
+    roughness: 0.58,
+    metalness: 0.0,
+  });
+  const wFace = new THREE.Mesh(new THREE.PlaneGeometry(wBaseW, wBaseH), wFaceMat);
+  wFace.position.z = 0.029;
+  wArtGroup.add(wFrame, wMatte, wFace);
+  house.add(wArtGroup);
+
+  new THREE.TextureLoader().load('/assets/bedroom/feature_portrait.jpg', (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    // Resize oak frame, cream matte & photo plane to the EXACT image aspect ratio — zero crop, zero stretch!
+    const img = tex.image;
+    if (img && img.width && img.height) {
+      const ratio = img.width / img.height;
+      const maxH = 1.24; // clears potted plant below (top ~1.05m) and ceiling above (3.00m)!
+      const maxW = 1.18;
+      const imgW = ratio > maxW / maxH ? maxW : maxH * ratio;
+      const imgH = ratio > maxW / maxH ? maxW / ratio : maxH;
+      const pad = 0.045;
+      const mW = imgW + pad * 2;
+      const mH = imgH + pad * 2;
+      const fW = mW + pad * 2;
+      const fH = mH + pad * 2;
+      wFace.scale.set(imgW / wBaseW, imgH / wBaseH, 1);
+      wMatte.scale.set(mW / (wBaseW + 0.06), mH / (wBaseH + 0.06), 1);
+      wFrame.scale.set(fW / (wBaseW + 0.14), fH / (wBaseH + 0.14), 1);
+    }
+    wFaceMat.color.set('#ffffff');
+    wFaceMat.map = tex;
+    wFaceMat.needsUpdate = true;
+  }, undefined, () => { });
   const basket = makeVessel(0.18, 0.22, 0.2, 0.36, mats.rattan);
   basket.position.set(-5.88, FF, 2.24);
   house.add(basket);
@@ -1654,14 +1719,27 @@ export function buildHouse(scene, mats) {
   house.add(teaCup);
   house.add(rBox(0.2, 0.024, 0.15, 0.005, mats.linenCream, -4.27, FF + 0.492, -3.48, false, true, 1));
 
-  // 9. Sculptural Fabric Drum Ceiling Pendant centered above bed rug
-  const bedCord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.56, 8), mats.brushedBronze);
-  bedCord.position.set(-2.85, FC - 0.28, -1.15);
-  house.add(bedCord);
+  // 9. Sculptural Fabric Drum Ceiling Pendant on ceiling-anchored pendulum pivot (L = 0.62 m)
+  const bedPendLen = 0.62;
+  const bedPendPivot = new THREE.Group();
+  bedPendPivot.position.set(-2.85, FC, -1.15);
+  const bedCord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, bedPendLen, 8), mats.brushedBronze);
+  bedCord.position.set(0, -bedPendLen * 0.5, 0);
+  bedPendPivot.add(bedCord);
   const bedDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.26, 36), mats.paperLamp);
-  bedDrum.position.set(-2.85, FC - 0.62, -1.15);
-  house.add(bedDrum);
-  swayPendants.push({ mesh: bedDrum, baseX: -2.85, phase: 1.9, amp: 0.008 });
+  bedDrum.position.set(0, -bedPendLen, 0);
+  bedPendPivot.add(bedDrum);
+  house.add(bedPendPivot);
+  swayPendants.push({
+    pivot: bedPendPivot,
+    mesh: bedDrum,
+    baseX: -2.85,
+    baseY: FC - bedPendLen,
+    baseZ: -1.15,
+    length: bedPendLen,
+    phase: 1.9,
+    amp: 0.008,
+  });
 
   // Beveled oak bedroom bench with plush cream cushion + woven corner chair
   addContactShadow(house, -2.68, FF + 0.029, -1.15, 0.72, 1.55, 0.5);
@@ -1811,6 +1889,46 @@ export function buildHouse(scene, mats) {
   addGiFloor('/textures/gi/gi_ao_ground.png', '/textures/gi/gi_bounce_ground.png', 0.0, 1.0, 0.0, 13.0, 10.4);
   addGiFloor('/textures/gi/gi_ao_firstfloor.png', '/textures/gi/gi_bounce_firstfloor.png', -3.11, -0.7, FF, 6.78, 7.0);
 
+  // Interactive companion dog's stitched terracotta-leather fetch ball on Living Room rug
+  const ballCanvas = document.createElement('canvas');
+  ballCanvas.width = 256;
+  ballCanvas.height = 128;
+  {
+    const bctx = ballCanvas.getContext('2d');
+    bctx.fillStyle = '#b9694b'; // warm terracotta leather
+    bctx.fillRect(0, 0, 256, 128);
+    // Subtle stitched cream athletic seam bands so rolling rotation is unmistakably clear!
+    bctx.strokeStyle = '#efe6d5';
+    bctx.lineWidth = 6;
+    bctx.beginPath();
+    bctx.moveTo(0, 64);
+    bctx.lineTo(256, 64);
+    bctx.stroke();
+    bctx.lineWidth = 4;
+    bctx.setLineDash([8, 6]);
+    bctx.beginPath();
+    bctx.arc(64, 64, 34, 0, Math.PI * 2);
+    bctx.stroke();
+    bctx.beginPath();
+    bctx.arc(192, 64, 34, 0, Math.PI * 2);
+    bctx.stroke();
+  }
+  const ballTex = new THREE.CanvasTexture(ballCanvas);
+  ballTex.colorSpace = THREE.SRGBColorSpace;
+  const ballMat = new THREE.MeshPhysicalMaterial({
+    map: ballTex,
+    roughness: 0.52,
+    metalness: 0.02,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.42,
+  });
+  const dogBall = new THREE.Mesh(new THREE.SphereGeometry(0.075, 24, 18), ballMat);
+  dogBall.position.set(-4.85, 0.031 + 0.075, 1.05);
+  dogBall.castShadow = true;
+  dogBall.receiveShadow = true;
+  dogBall.userData = { interact: 'ball' };
+  house.add(dogBall);
+
   // ---- STAGE 3: AUTO-SWAP 4 BLENDER-SCULPTED HERO INTERIOR PROPS ----
   const propLoader = new GLTFLoader();
   const swapProp = (url, targetPos, rotY, hideObj, targetScale = 1, swayEntry = null) => {
@@ -1824,8 +1942,14 @@ export function buildHouse(scene, mats) {
       });
       m.scale.setScalar(targetScale);
       m.rotation.y = rotY;
-      m.position.set(targetPos[0], targetPos[1], targetPos[2]);
-      house.add(m);
+      if (swayEntry && swayEntry.pivot) {
+        // Mount inside ceiling-anchored pendulum pivot so cord + Blender shade swing together!
+        m.position.set(0, -swayEntry.length, 0);
+        swayEntry.pivot.add(m);
+      } else {
+        m.position.set(targetPos[0], targetPos[1], targetPos[2]);
+        house.add(m);
+      }
       if (hideObj) hideObj.visible = false;
       if (swayEntry) swayEntry.mesh = m;
     }, undefined, () => { });
@@ -1846,6 +1970,7 @@ export function buildHouse(scene, mats) {
     giBounceMats,
     curtains,
     swayPendants,
+    dogBall,
     placeholders: {
       sofa,
       bed: bedGroup,
@@ -1863,10 +1988,13 @@ export function buildHouse(scene, mats) {
       espresso: esp,
       fruitBowl: fruitGroup,
     },
-    interactables: [bDoorPanel],
+    interactables: [bDoorPanel, dogBall],
     updateElectronics,
     updateBedroomDoor,
     toggleBedroomDoor,
+    nudgeBedroomDoor(dv) {
+      if (bedroomDoorOpen) bedroomDoorVel += dv;
+    },
     setBedroomDoorOpen(open) {
       if (bedroomDoorOpen !== !!open && onDoorLatch) onDoorLatch(!!open);
       bedroomDoorOpen = !!open;
