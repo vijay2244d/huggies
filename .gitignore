@@ -33,8 +33,9 @@ oru life/
 /drawing/
 /our_future_home_share.zip
 
-# Copyrighted audio & unused museum folder (keep README.txt guides tracked)
+# Copyrighted audio & unused museum folder (allowlist Maya Nadhi per user request)
 public/assets/music/*.mp3
+!public/assets/music/bedroom_Maya_Nadhi.mp3
 public/assets/music/*.wav
 public/assets/music/*.ogg
 public/assets/music/*.m4a

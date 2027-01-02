@@ -783,6 +783,16 @@ function getSurface(x, z, onStair) {
       }
     }
   } catch {}
+  // Static fallback for GitHub Pages (no Node /api/music server) so Maya Nadhi plays on entry!
+  if (!Array.isArray(music.bedroomPlaylist) || music.bedroomPlaylist.length === 0) {
+    music.setBedroomPlaylist([
+      { url: './public/assets/music/bedroom_Maya_Nadhi.mp3', name: 'bedroom_Maya_Nadhi.mp3' },
+    ]);
+    musicStatusEl.textContent = 'Ready: Maya Nadhi (1 song)';
+    if (enteredHouse && !music.bedroomActive && !music.muted) {
+      music.playBedroomPlaylist();
+    }
+  }
   for (const mood of ['reconcile', 'morning', 'romantic', 'sleep']) {
     const saved = await loadSetting(`music_${mood}`);
     if (saved && saved.buffer) {
