@@ -325,10 +325,11 @@ export async function loadCustomModels(scene, placeholders = {}, onAnimatedMixer
       const data = await res.json();
       list = Array.isArray(data.custom) ? data.custom : [];
     }
-  } catch {
-    return [];
+  } catch {}
+  // Static fallback for GitHub Pages (no Node /api/models server) so sofa, bed, espresso & Rocketbox couple load identically!
+  if (!list.length) {
+    list = ['bed.glb', 'espresso.glb', 'partner_a.glb', 'partner_b.glb', 'sofa.glb'];
   }
-  if (!list.length) return [];
 
   const loader = new GLTFLoader();
   const group = new THREE.Group();
