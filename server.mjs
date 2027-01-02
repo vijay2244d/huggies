@@ -155,6 +155,17 @@ const server = http.createServer((req, res) => {
     sendJson(res, { custom: files }, isHead);
     return;
   }
+  if (urlPath === '/api/museum') {
+    const museumDir = path.join(PUBLIC_DIR, 'assets', 'museum');
+    const images = fs.existsSync(museumDir)
+      ? fs.readdirSync(museumDir)
+          .filter((f) => IMAGE_EXT.has(path.extname(f).toLowerCase()))
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+          .map((f) => `/assets/museum/${encodeURIComponent(f)}`)
+      : [];
+    sendJson(res, { images }, isHead);
+    return;
+  }
   if (urlPath === '/api/music') {
     const musicDir = path.join(PUBLIC_DIR, 'assets', 'music');
     const tracks = {};

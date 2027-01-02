@@ -9,6 +9,7 @@ import { createMaterials, applyScannedTextures } from './textures.js';
 import { buildHouse } from './buildHouse.js';
 import { buildStaircase } from './buildStaircase.js';
 import { buildLife } from './buildLife.js';
+import { buildMuseumAndGarage } from './buildMuseumAndGarage.js';
 import { loadRealHdris, loadRealFurniture, loadCustomModels } from './loadRealAssets.js';
 import { StepAudioEngine } from './audio.js';
 import { AmbianceEngine } from './ambiance.js';
@@ -160,6 +161,7 @@ const {
   getTvMode,
 } = buildHouse(scene, mats);
 const { portraitSlots, diaryMesh } = buildStaircase(scene, mats, warmLights);
+buildMuseumAndGarage(scene, mats, warmLights, maxAniso);
 const life = buildLife(scene, mats, maxAniso);
 life.setOnAutoOpenBedroomDoor(() => setBedroomDoorOpen(true));
 const ambiance = new AmbianceEngine();
@@ -187,7 +189,8 @@ const pointerNdc = new THREE.Vector2();
 const interactPrompt = document.getElementById('interact-prompt');
 const diaryUrlInput = document.getElementById('input-diary-url');
 const diaryStatusEl = document.getElementById('diary-status');
-let diaryUrl = '';
+const DEFAULT_DIARY_URL = 'https://vijay2244d.github.io/remix_-just-for-you/';
+let diaryUrl = DEFAULT_DIARY_URL;
 let hoveredInteract = null;
 
 // Load real artist-modeled CC0 Poly Haven GLTF furniture, plants, cookware, fruit, clock, vases & stools!
@@ -676,11 +679,9 @@ function getSurface(x, z, onStair) {
 // Restore saved calibration & uploaded assets (IndexedDB first, then /api/assets folder auto-scan!)
 (async () => {
   const savedDiary = await loadSetting('diaryUrl');
-  if (typeof savedDiary === 'string' && savedDiary.trim()) {
-    diaryUrl = savedDiary.trim();
-    diaryUrlInput.value = diaryUrl;
-    diaryStatusEl.textContent = `Connected: ${diaryUrl}`;
-  }
+  diaryUrl = typeof savedDiary === 'string' && savedDiary.trim() ? savedDiary.trim() : DEFAULT_DIARY_URL;
+  diaryUrlInput.value = diaryUrl;
+  diaryStatusEl.textContent = `Connected: ${diaryUrl}`;
   const cal = await loadSetting('audioCal');
   if (cal) {
     if (typeof cal.volume === 'number') audio.setVolume(cal.volume);

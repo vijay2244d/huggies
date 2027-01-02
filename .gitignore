@@ -49,6 +49,10 @@ public/assets/bedroom/*.jpg
 public/assets/bedroom/*.jpeg
 public/assets/bedroom/*.png
 public/assets/bedroom/*.webp
+public/assets/museum/*.jpg
+public/assets/museum/*.jpeg
+public/assets/museum/*.png
+public/assets/museum/*.webp
 
 # Optional user-downloaded login-gated character FBX files (keep sculpted furniture GLBs tracked)
 public/models/custom/*.fbx

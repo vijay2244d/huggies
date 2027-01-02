@@ -193,3 +193,49 @@ export function addContactShadow(parent, x, y, z, w, d, opacity = 0.65) {
   parent.add(m);
   return m;
 }
+
+// Shared warm downward gallery picture-light wash cone (zero extra WebGL shader lights!)
+let cachedWashTex = null;
+export function getPictureWashTex() {
+  if (cachedWashTex) return cachedWashTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  const vg = ctx.createLinearGradient(0, 0, 0, 256);
+  vg.addColorStop(0.0, 'rgba(255, 224, 174, 0.56)');
+  vg.addColorStop(0.18, 'rgba(255, 212, 150, 0.34)');
+  vg.addColorStop(0.55, 'rgba(255, 200, 128, 0.12)');
+  vg.addColorStop(1.0, 'rgba(255, 192, 118, 0.0)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, 256, 256);
+  // Soft horizontal radial falloff so the wash fans out naturally from the sconce bar
+  ctx.globalCompositeOperation = 'destination-in';
+  const hg = ctx.createRadialGradient(128, 12, 24, 128, 86, 152);
+  hg.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  hg.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)');
+  hg.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedWashTex = tex;
+  return tex;
+}
+
+export function addPictureLightWash(parent, imgW, imgH, topY, zPos, opacity = 0.42) {
+  const w = Math.max(0.42, imgW * 1.08);
+  const h = Math.max(0.42, imgH * 0.92);
+  const mat = new THREE.MeshBasicMaterial({
+    map: getPictureWashTex(),
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.position.set(0, topY + 0.055 - h / 2, zPos);
+  parent.add(m);
+  return m;
+}

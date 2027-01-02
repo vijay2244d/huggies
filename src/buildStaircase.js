@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HOUSE } from './config.js';
-import { rBox, roundedBoxGeo, addContactShadow } from './geometry.js';
+import { rBox, roundedBoxGeo, addContactShadow, addPictureLightWash } from './geometry.js';
 
 // Rounded / Curved Floating White Oak Staircase Rotunda
 // Honors BOTH the user's rounded staircase + portrait wall vision
@@ -302,18 +302,20 @@ function makeSlotPlaceholderTexture(slotNum) {
     sconceGlow.position.set(0, frameH / 2 + 0.066, 0.15);
     pGroup.add(sconceGlow);
 
-    // Add real point lights on hero + alternate frames for warm glow & crisp GPU performance
-    let pLight = null;
-    if (idx === 0 || idx === 2 || idx === 4) {
-      pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
-      pLight.position.set(0, frameH / 2 - 0.05, 0.48);
-      pGroup.add(pLight);
-      warmLights.push({
-        light: pLight,
-        baseDay: idx === 2 ? 0.65 : 0.42,
-        baseNight: idx === 2 ? 2.9 : 2.1,
-      });
-    }
+    // Soft warm downward light wash right underneath the sconce bar
+    const washBaseW = Math.max(0.42, cfg.w * 1.08);
+    const washBaseH = Math.max(0.42, cfg.h * 0.92);
+    const lightWash = addPictureLightWash(pGroup, cfg.w, cfg.h, frameH / 2, 0.044, 0.36);
+
+    // Add real warm picture point light on EVERY staircase portrait (hero slightly brighter)
+    const pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
+    pLight.position.set(0, frameH / 2 - 0.05, 0.48);
+    pGroup.add(pLight);
+    warmLights.push({
+      light: pLight,
+      baseDay: idx === 2 ? 0.65 : 0.42,
+      baseNight: idx === 2 ? 2.9 : 2.1,
+    });
 
     const baseMatteW = frameW - 0.1;
     const baseMatteH = frameH - 0.1;
@@ -342,7 +344,11 @@ function makeSlotPlaceholderTexture(slotNum) {
       const targetBarW = Math.max(0.24, Math.min(0.54, imgW * 0.68));
       sconceBar.scale.set(1, targetBarW / sconceBaseW, 1); // rotated Z=90°, local Y runs horizontally!
       sconceGlow.scale.set(Math.max(0.2, Math.min(0.48, imgW * 0.6)) / sconceGlowBaseW, 1, 1);
-      if (pLight) pLight.position.y = topY - 0.05;
+      const targetWashW = Math.max(0.42, imgW * 1.08);
+      const targetWashH = Math.max(0.42, imgH * 0.92);
+      lightWash.scale.set(targetWashW / washBaseW, targetWashH / washBaseH, 1);
+      lightWash.position.y = topY + 0.055 - targetWashH / 2;
+      pLight.position.y = topY - 0.05;
     }
 
     g.add(pGroup);

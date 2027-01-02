@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HOUSE } from './config.js';
-import { rBox, roundedBoxGeo, pillowGeo, cushionGeo, addContactShadow } from './geometry.js';
+import { rBox, roundedBoxGeo, pillowGeo, cushionGeo, addContactShadow, addPictureLightWash } from './geometry.js';
 import { buildLushGarden } from './buildGarden.js';
 import { BuoyancyParticle, RotationalFlywheel } from './physics.js';
 
@@ -281,7 +281,13 @@ export function buildHouse(scene, mats) {
   // Exterior limewash walls — full height up to sealed roofline so NO open sky leaks inside!
   const fullWallH = FC + 0.28;
   house.add(box(0.24, fullWallH, 10.6, mats.limewash, HOUSE.minX - 0.12, fullWallH / 2, 1.0));
-  house.add(box(0.24, fullWallH, 10.6, mats.limewash, HOUSE.maxX + 0.12, fullWallH / 2, 1.0));
+  // East wall split cleanly around the 2.1m × 2.55m black-steel portal into the Museum & Garage Wing (z ∈ [1.8, 3.9])
+  house.add(box(0.24, fullWallH, 6.1, mats.limewash, HOUSE.maxX + 0.12, fullWallH / 2, -1.25)); // z: -4.3 .. 1.8
+  house.add(box(0.24, fullWallH, 2.4, mats.limewash, HOUSE.maxX + 0.12, fullWallH / 2, 5.1));   // z: 3.9 .. 6.3
+  house.add(box(0.24, fullWallH - 2.55, 2.1, mats.limewash, HOUSE.maxX + 0.12, 2.55 + (fullWallH - 2.55) / 2, 2.85));
+  house.add(rBox(0.28, 2.55, 0.08, 0.008, mats.blackSteel, HOUSE.maxX + 0.12, 1.275, 1.8, true, true, 1));
+  house.add(rBox(0.28, 2.55, 0.08, 0.008, mats.blackSteel, HOUSE.maxX + 0.12, 1.275, 3.9, true, true, 1));
+  house.add(rBox(0.28, 0.08, 2.18, 0.008, mats.blackSteel, HOUSE.maxX + 0.12, 2.55, 2.85, true, true, 1));
   // Upper North wall closure above Kitchen window (z = -4.2, x: 0.4 .. 6.6)
   house.add(box(6.2, fullWallH - GC, 0.24, mats.limewash, 3.5, GC + (fullWallH - GC) / 2, HOUSE.minZ));
   // South wall split around real Front Pivot Door opening (x: -4.75 .. -3.55, height: 2.55m)
@@ -357,7 +363,8 @@ export function buildHouse(scene, mats) {
 
   // Crisp subtle recessed baseboard reveal shadow lines (pulled cleanly off wall plane to prevent z-fighting!)
   house.add(box(0.016, 0.025, 10.2, mats.blackSteel, HOUSE.minX + 0.014, 0.014, 1.0, false, false));
-  house.add(box(0.016, 0.025, 10.2, mats.blackSteel, HOUSE.maxX - 0.014, 0.014, 1.0, false, false));
+  house.add(box(0.016, 0.025, 5.9, mats.blackSteel, HOUSE.maxX - 0.014, 0.014, -1.15, false, false));
+  house.add(box(0.016, 0.025, 2.2, mats.blackSteel, HOUSE.maxX - 0.014, 0.014, 5.0, false, false));
 
   // North courtyard steel-framed sliding doors
   house.add(box(0.7, GC, 0.24, mats.limewash, -6.25, GC / 2, HOUSE.minZ));
@@ -688,10 +695,11 @@ export function buildHouse(scene, mats) {
   );
   fpCanvasMesh.position.set(0, 0, 0.029);
   fpFrame.add(fpCanvasMesh);
-  // Subtle brushed-bronze museum picture light centered above the frame
+  // Subtle brushed-bronze museum picture light centered above the frame + warm wash
   fpFrame.add(box(0.032, 0.045, 0.14, mats.brushedBronze, 0, 0.81, 0.08, false, false));
   fpFrame.add(rBox(0.56, 0.026, 0.032, 0.008, mats.brushedBronze, 0, 0.82, 0.14, false, false, 1));
   fpFrame.add(box(0.50, 0.008, 0.012, mats.ledWarm, 0, 0.805, 0.14, false, false));
+  addPictureLightWash(fpFrame, 1.12, 1.42, 0.78, 0.036, 0.36);
   house.add(fpFrame);
 
   const fpLight = new THREE.PointLight(0xffcb80, 0.7, 3.8, 1.9);
@@ -1541,14 +1549,31 @@ export function buildHouse(scene, mats) {
     );
     face.position.z = 0.029;
     fg.add(face);
+    // Matching brushed-bronze staircase-style picture sconce + warm light wash
+    const topY = (h + 0.14) / 2;
+    const barW = Math.max(0.28, Math.min(0.52, w * 0.65));
+    const glowW = Math.max(0.24, Math.min(0.46, w * 0.58));
+    fg.add(rBox(0.052, 0.024, 0.16, 0.004, mats.brushedBronze, 0, topY + 0.08, 0.07, false, false, 1));
+    const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, barW, 10), mats.brushedBronze);
+    sBar.rotation.z = Math.PI / 2;
+    sBar.position.set(0, topY + 0.08, 0.15);
+    fg.add(sBar);
+    fg.add(rBox(glowW, 0.011, 0.016, 0.002, mats.ledWarm, 0, topY + 0.066, 0.15, false, false, 1));
+    addPictureLightWash(fg, w, h, topY, 0.036, 0.38);
     return fg;
   };
 
-  // 1. East Headboard Wall Duo Artworks (grazed softly by headboard cove LED!)
+  // 1. East Headboard Wall Duo Artworks (each with bronze picture sconce + warm light!)
   for (const [az, st] of [[-1.68, 0], [-0.62, 1]]) {
     const art = makeBedroomArt(0.76, 0.96, st);
     art.position.set(0.25, FF + 1.98, az);
     art.rotation.y = -Math.PI / 2;
+    const pLight = new THREE.PointLight(0xffcb8c, 0.9, 3.4, 1.7);
+    pLight.position.set(0, 0.5, 0.46);
+    art.add(pLight);
+    const e = { light: pLight, baseDay: 0.35, baseNight: 1.85 };
+    warmLights.push(e);
+    bedroomLights.push(e);
     house.add(art);
   }
 
@@ -1625,10 +1650,16 @@ export function buildHouse(scene, mats) {
   house.add(pouf);
   addContactShadow(house, -3.75, FF + 0.012, 2.02, 0.6, 0.6, 0.48);
 
-  // 5. South-West Wall — Floating Oak Bookshelf + Botanical Gallery Print
+  // 5. South-West Wall — Floating Oak Bookshelf + Botanical Gallery Print (with picture light!)
   const swArt = makeBedroomArt(0.68, 0.88, 2);
   swArt.position.set(-5.45, FF + 1.72, 2.71);
   swArt.rotation.y = Math.PI;
+  const swPLight = new THREE.PointLight(0xffcb8c, 0.95, 3.4, 1.7);
+  swPLight.position.set(0, 0.46, 0.46);
+  swArt.add(swPLight);
+  const swLEntry = { light: swPLight, baseDay: 0.35, baseNight: 1.85 };
+  warmLights.push(swLEntry);
+  bedroomLights.push(swLEntry);
   house.add(swArt);
   house.add(rBox(0.95, 0.036, 0.22, 0.008, mats.oakWood, -5.45, FF + 1.02, 2.61, true, true, 1));
   for (let i = 0; i < 6; i++) {
@@ -1644,43 +1675,74 @@ export function buildHouse(scene, mats) {
   sLeaf.rotation.y = Math.PI;
   house.add(sLeaf);
 
-  // 6. West Solid Wall beside Window — Custom Bedroom Portrait fitted 1:1 to exact image ratio (ZERO crop / ZERO stretch!)
+  // 6. West Solid Wall beside Window — Full-bleed exact-ratio oak gallery frame for bedroom portrait
+  //    (zero crop, zero stretch, zero matte gap — 4-bar solid oak frame hugs the portrait's exact aspect ratio!)
   const wArtGroup = new THREE.Group();
-  wArtGroup.position.set(HOUSE.minX + 0.03, FF + 1.78, 1.88);
+  wArtGroup.position.set(HOUSE.minX + 0.002, FF + 1.60, 1.82);
   wArtGroup.rotation.y = Math.PI / 2;
-  const wBaseW = 0.76;
-  const wBaseH = 0.96;
-  const wFrame = rBox(wBaseW + 0.14, wBaseH + 0.14, 0.045, 0.008, mats.oakWood, 0, 0, 0, true, true, 1);
-  const wMatte = rBox(wBaseW + 0.06, wBaseH + 0.06, 0.014, 0.004, mats.linenCream, 0, 0, 0.02, false, false, 1);
+  const wMaxW = 0.78;
+  const wMaxH = 1.22;
+  const wFrameBar = 0.032;
+  const wFrameDepth = 0.044;
   const wFaceMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#eae1d4'),
-    roughness: 0.58,
+    roughness: 0.56,
     metalness: 0.0,
   });
-  const wFace = new THREE.Mesh(new THREE.PlaneGeometry(wBaseW, wBaseH), wFaceMat);
-  wFace.position.z = 0.029;
-  wArtGroup.add(wFrame, wMatte, wFace);
+
+  // Real warm gallery PointLight dedicated to the bedroom feature portrait (kept separate from rebuilt frame meshes!)
+  const wPortraitLight = new THREE.PointLight(0xffcb8c, 1.15, 3.8, 1.7);
+  const wPLightEntry = { light: wPortraitLight, baseDay: 0.45, baseNight: 2.35 };
+  warmLights.push(wPLightEntry);
+  bedroomLights.push(wPLightEntry);
+
+  const buildExactBedroomFrame = (imgW, imgH) => {
+    while (wArtGroup.children.length > 0) {
+      const child = wArtGroup.children[0];
+      wArtGroup.remove(child);
+      if (child.geometry) child.geometry.dispose();
+    }
+    // Thin solid oak backing board behind the portrait
+    wArtGroup.add(rBox(imgW + wFrameBar * 0.6, imgH + wFrameBar * 0.6, 0.016, 0.003, mats.oakWood, 0, 0, 0.008, true, true, 1));
+    // 4-bar solid oak perimeter frame hugging the exact portrait dimensions (no non-uniform scaling!)
+    const fZ = wFrameDepth / 2;
+    wArtGroup.add(rBox(wFrameBar, imgH + wFrameBar * 2, wFrameDepth, 0.005, mats.oakWood, -(imgW + wFrameBar) / 2, 0, fZ, true, true, 1));
+    wArtGroup.add(rBox(wFrameBar, imgH + wFrameBar * 2, wFrameDepth, 0.005, mats.oakWood, (imgW + wFrameBar) / 2, 0, fZ, true, true, 1));
+    wArtGroup.add(rBox(imgW + 0.002, wFrameBar, wFrameDepth, 0.005, mats.oakWood, 0, (imgH + wFrameBar) / 2, fZ, true, true, 1));
+    wArtGroup.add(rBox(imgW + 0.002, wFrameBar, wFrameDepth, 0.005, mats.oakWood, 0, -(imgH + wFrameBar) / 2, fZ, true, true, 1));
+    // Full-bleed portrait plane edge-to-edge inside the oak frame (zero crop, zero stretch)
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(imgW, imgH), wFaceMat);
+    face.position.z = 0.022;
+    wArtGroup.add(face);
+    // Matching brushed-bronze staircase-style picture sconce + warm light wash + real PointLight
+    const topY = imgH / 2 + wFrameBar;
+    const barW = Math.max(0.26, Math.min(0.54, imgW * 0.68));
+    const glowW = Math.max(0.22, Math.min(0.48, imgW * 0.6));
+    wArtGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, 0, topY + 0.08, 0.07, false, false, 1));
+    const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, barW, 10), mats.brushedBronze);
+    sBar.rotation.z = Math.PI / 2;
+    sBar.position.set(0, topY + 0.08, 0.15);
+    wArtGroup.add(sBar);
+    wArtGroup.add(rBox(glowW, 0.011, 0.016, 0.002, mats.ledWarm, 0, topY + 0.066, 0.15, false, false, 1));
+    addPictureLightWash(wArtGroup, imgW, imgH, topY, 0.028, 0.40);
+    wPortraitLight.position.set(0, topY - 0.05, 0.48);
+    wArtGroup.add(wPortraitLight);
+  };
+
+  // Default frame proportions match the 9:16 portrait cleanly even before texture finishes loading
+  buildExactBedroomFrame(wMaxH * (1920 / 3417), wMaxH);
   house.add(wArtGroup);
 
   new THREE.TextureLoader().load('/assets/bedroom/feature_portrait.jpg', (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    // Resize oak frame, cream matte & photo plane to the EXACT image aspect ratio — zero crop, zero stretch!
     const img = tex.image;
     if (img && img.width && img.height) {
       const ratio = img.width / img.height;
-      const maxH = 1.24; // clears potted plant below (top ~1.05m) and ceiling above (3.00m)!
-      const maxW = 1.18;
-      const imgW = ratio > maxW / maxH ? maxW : maxH * ratio;
-      const imgH = ratio > maxW / maxH ? maxW / ratio : maxH;
-      const pad = 0.045;
-      const mW = imgW + pad * 2;
-      const mH = imgH + pad * 2;
-      const fW = mW + pad * 2;
-      const fH = mH + pad * 2;
-      wFace.scale.set(imgW / wBaseW, imgH / wBaseH, 1);
-      wMatte.scale.set(mW / (wBaseW + 0.06), mH / (wBaseH + 0.06), 1);
-      wFrame.scale.set(fW / (wBaseW + 0.14), fH / (wBaseH + 0.14), 1);
+      const boxRatio = wMaxW / wMaxH;
+      const imgW = ratio > boxRatio ? wMaxW : wMaxH * ratio;
+      const imgH = ratio > boxRatio ? wMaxW / ratio : wMaxH;
+      buildExactBedroomFrame(imgW, imgH);
     }
     wFaceMat.color.set('#ffffff');
     wFaceMat.map = tex;
