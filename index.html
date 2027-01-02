@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Our Future Home — Interactive 3D POV Walkthrough</title>
-  <link rel="stylesheet" href="/src/styles.css" />
+  <link rel="stylesheet" href="./src/styles.css" />
   <script type="importmap">
     {
       "imports": {
-        "three": "/vendor/three.module.min.js",
-        "three/addons/": "/vendor/jsm/"
+        "three": "./public/vendor/three.module.min.js",
+        "three/addons/": "./public/vendor/jsm/"
       }
     }
   </script>
@@ -17,9 +17,9 @@
 <body>
   <div id="canvas-host"></div>
 
-  <!-- Welcome / Loading + Pointer Lock overlay -->
+  <!-- Welcome / Loading / Pointer Lock overlay (real 3D lever lock is on the Entrance Door!) -->
   <div id="intro-overlay" class="overlay is-loading">
-    <div class="intro-card">
+    <div id="intro-card" class="intro-card">
       <div class="eyebrow">INTERACTIVE 3D ARCHITECTURE • POV</div>
       <h1>Our Future Home</h1>
       <p class="subtitle">
@@ -27,15 +27,6 @@
         with your portrait wall &amp; custom step audio, and calm first-floor bedroom —
         from soft morning daylight to romantic night lamplight.
       </p>
-      <div id="intro-loader" class="intro-loader" aria-live="polite">
-        <div class="load-track">
-          <div id="load-bar-fill" class="load-fill"></div>
-        </div>
-        <div class="load-meta">
-          <span id="load-status">Preparing home &amp; lighting…</span>
-          <span id="load-pct">0%</span>
-        </div>
-      </div>
       <div class="intro-actions">
         <button id="btn-enter" class="btn primary is-waiting">Enter House (Free-Roam)</button>
         <button id="btn-tour-start" class="btn ghost is-waiting">Watch Cinematic Tour</button>
@@ -47,6 +38,17 @@
         <span><kbd>N</kbd> Day / Night</span>
         <span><kbd>T</kbd> Auto-Tour</span>
         <span><kbd>Esc</kbd> Menu</span>
+      </div>
+    </div>
+
+    <!-- Subtle loading bar pinned cleanly at bottom of overlay while assets stream -->
+    <div id="intro-loader" class="intro-loader" aria-live="polite">
+      <div class="load-track">
+        <div id="load-bar-fill" class="load-fill"></div>
+      </div>
+      <div class="load-meta">
+        <span id="load-status">Preparing home &amp; lighting…</span>
+        <span id="load-pct">0%</span>
       </div>
     </div>
   </div>
@@ -66,9 +68,15 @@
       <button id="btn-settings" class="pill toggle-btn" title="Portrait, Audio & Tour">⚙ Controls</button>
     </div>
 
-    <!-- Subtle reticle & interactive prompt (Our Diary / Bedroom Door) -->
+    <!-- Subtle reticle & interactive prompt (Our Diary / Doors / Lever / Bedside Book) -->
     <div id="crosshair" class="crosshair"></div>
     <div id="interact-prompt" class="interact-prompt hidden">Click to open Our Diary ↗</div>
+
+    <!-- Highlighted Dog Bark Alert (appears whenever POV approaches either book!) -->
+    <div id="dog-bark-alert" class="dog-bark-alert hidden" role="status" aria-live="polite">
+      <span class="bark-badge">🐾 WOOF! WOOF!</span>
+      <span id="dog-bark-text" class="bark-text">See, there's a book right here — just look into that!</span>
+    </div>
 
     <!-- Bottom gentle hint / quick room jump -->
     <div class="hud-bottom">
@@ -78,11 +86,29 @@
         <button data-jump="kitchen" class="nav-chip">Kitchen</button>
         <button data-jump="stairs" class="nav-chip">Staircase</button>
         <button data-jump="bedroom" class="nav-chip">Bedroom</button>
-        <button data-jump="museum" class="nav-chip">Museum</button>
         <button data-jump="garage" class="nav-chip">Garage</button>
         <button id="btn-tour" class="nav-chip tour-chip">▶ Tour</button>
       </div>
       <div class="hint-line">Click scene to look • <kbd>WASD</kbd> move • <kbd>Esc</kbd> cursor &amp; uploads</div>
+    </div>
+  </div>
+
+  <!-- Open Bedside Book Reveal Modal (top-level so pointer-events always work!) -->
+  <div id="bed-book-modal" class="book-modal hidden" role="dialog" aria-modal="true" aria-labelledby="bed-book-quote">
+    <div class="book-spread">
+      <button id="btn-close-book" type="button" class="book-close" aria-label="Close book">×</button>
+      <div class="book-page book-page-left">
+        <div class="book-eyebrow">FOR YOU</div>
+        <div class="book-ornament">♥</div>
+        <div class="book-caption">Every quiet page</div>
+      </div>
+      <div class="book-spine" aria-hidden="true"></div>
+      <div class="book-page book-page-right">
+        <p id="bed-book-quote" class="book-tamil-quote">
+          நான் தினமும்<br />படிக்கின்ற புத்தகம் நீ
+        </p>
+        <div class="book-subline">— always</div>
+      </div>
     </div>
   </div>
 
@@ -272,14 +298,14 @@
     <section class="drawer-section">
       <label class="section-label">Your 16:9 Room References</label>
       <div class="ref-grid">
-        <img src="/references/living_room_16x9.jpg" alt="Living Room reference" />
-        <img src="/references/kitchen_16x9.jpg" alt="Kitchen reference" />
-        <img src="/references/staircase_16x9.jpg" alt="Staircase reference" />
-        <img src="/references/bedroom_16x9.jpg" alt="Bedroom reference" />
+        <img src="./public/references/living_room_16x9.jpg" alt="Living Room reference" />
+        <img src="./public/references/kitchen_16x9.jpg" alt="Kitchen reference" />
+        <img src="./public/references/staircase_16x9.jpg" alt="Staircase reference" />
+        <img src="./public/references/bedroom_16x9.jpg" alt="Bedroom reference" />
       </div>
     </section>
   </aside>
 
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -174,23 +174,18 @@ export function evaluateWalkable(x, z, currentFloorY) {
     };
   }
 
-  // Ground-floor East Collector Wing doorway (connects House -> Vestibule -> Grand Image Museum & Garage)
-  if (x > HOUSE.maxX - 0.42 && x <= 18.35 && z >= -6.0 && z <= 9.95) {
+  // Ground-floor East Collector Wing doorway (connects House -> Garage Hallway -> 2-Vehicle Garage)
+  if (x > HOUSE.maxX - 0.42 && x <= 14.38 && z >= 1.72 && z <= 9.95) {
     // Threshold straight through East wall portal (z ∈ [1.88, 3.82])
     if (x < HOUSE.maxX + 0.32) {
       if (z >= 1.88 && z <= 3.82) {
-        return { valid: true, floorY: HOUSE.groundY, onStair: false, stepIndex: 0, room: 'Gallery Vestibule' };
+        return { valid: true, floorY: HOUSE.groundY, onStair: false, stepIndex: 0, room: 'Garage Hallway' };
       }
       return { valid: false };
     }
-    // Connector vestibule between Museum (North) and Garage (South)
-    if (z >= 1.45 && z <= 3.95 && x <= 14.38) {
-      return { valid: true, floorY: HOUSE.groundY, onStair: false, stepIndex: 0, room: 'Gallery Vestibule' };
-    }
-    // Grand Expanded Image Museum (x ∈ [6.9, 18.35], z ∈ [-6.0, 1.45], portal x ∈ [8.85, 12.15] at z ≈ 1.4)
-    if (z < 1.45 && z >= -6.0 && x >= 6.9) {
-      if (z > 1.05 && (x < 8.85 || x > 12.15)) return { valid: false };
-      return { valid: true, floorY: HOUSE.groundY, onStair: false, stepIndex: 0, room: 'Image Museum' };
+    // Connector hallway to Garage (South)
+    if (z >= 1.72 && z <= 3.95 && x <= 14.38) {
+      return { valid: true, floorY: HOUSE.groundY, onStair: false, stepIndex: 0, room: 'Garage Hallway' };
     }
     // 2-Vehicle Collector Garage (South side, x ∈ [6.9, 14.38], portal x ∈ [9.35, 11.65] at z ≈ 4.0)
     if (z > 3.95 && z <= 9.95 && x >= 6.9 && x <= 14.38) {
@@ -228,20 +223,26 @@ export function evaluateWalkable(x, z, currentFloorY) {
   };
 }
 
-// Check horizontal collision against furniture & internal divider walls (including closed Bedroom Door!)
-export function isBlocked(nextX, nextZ, prevX, prevZ, floorY, bedroomDoorOpen = true) {
+// Check horizontal collision against furniture & internal divider walls (including closed Front & Bedroom Doors!)
+export function isBlocked(nextX, nextZ, prevX, prevZ, floorY, bedroomDoorOpen = true, frontDoorOpen = true) {
   const pad = HOUSE.playerRadius;
 
-  // Ground floor furniture (+ Museum bench/plinth & Garage vehicles/tool cabinet)
+  // Ground floor furniture (+ Front Entrance Door + Garage vehicles/tool cabinet)
   if (floorY < 1.2) {
+    // Physical hinged Entrance Door check at z ≈ HOUSE.maxZ
+    const p = HOUSE.porch;
+    const fz = HOUSE.maxZ + 0.04;
+    const crossingFront =
+      (prevZ > fz + pad * 0.5 && nextZ <= fz + pad * 0.5) ||
+      (prevZ < fz - pad * 0.5 && nextZ >= fz - pad * 0.5) ||
+      Math.abs(nextZ - fz) < pad * 0.45;
+    if (crossingFront && nextX >= p.doorMinX - 0.1 && nextX <= p.doorMaxX + 0.1 && !frontDoorOpen) {
+      return true;
+    }
     for (const c of GROUND_COLLIDERS) {
       if (insideBox(nextX, nextZ, c, pad)) return true;
     }
     const wingColliders = [
-      { minX: 9.15, maxX: 11.65, minZ: -2.76, maxZ: -2.04 }, // Museum travertine bench 1
-      { minX: 13.35, maxX: 15.85, minZ: -2.76, maxZ: -2.04 }, // Museum travertine bench 2
-      { minX: 17.32, maxX: 17.98, minZ: -5.68, maxZ: -5.02 }, // Museum amphora plinth
-      { minX: 17.32, maxX: 17.98, minZ: 0.32, maxZ: 0.98 },   // Museum sculpture plinth
       { minX: 8.05, maxX: 9.95, minZ: 5.15, maxZ: 9.25 },     // Hyundai i20
       { minX: 12.15, maxX: 13.05, minZ: 6.18, maxZ: 8.22 },   // Bajaj Pulsar NS200
       { minX: 13.8, maxX: 14.48, minZ: 4.55, maxZ: 5.95 },    // Garage rolling tool cabinet
@@ -296,11 +297,6 @@ export const ROOM_PRESETS = {
     pos: [1.45, HOUSE.firstFloorY + HOUSE.eyeHeight, 1.72],
     yaw: Math.PI * 0.5, // faces straight West at the hinged oak bedroom door!
     pitch: -0.04,
-  },
-  museum: {
-    pos: [10.5, HOUSE.groundY + HOUSE.eyeHeight, 0.85],
-    yaw: -0.24, // angled down the expanded 12m gallery across both benches & 5 hero works!
-    pitch: -0.02,
   },
   garage: {
     pos: [10.75, HOUSE.groundY + HOUSE.eyeHeight, 4.55],

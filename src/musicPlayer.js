@@ -10,6 +10,17 @@ export class HouseMusicPlayer {
     this.audioEl = new Audio();
     this.audioEl.loop = true;
     this.audioEl.crossOrigin = 'anonymous';
+    this.audioEl.preload = 'metadata';
+
+    this.bedroomPlaylist = [];
+    this.bedroomIndex = 0;
+    this.bedroomActive = false;
+    this.audioEl.addEventListener('ended', () => {
+      if (this.bedroomActive && this.bedroomPlaylist.length > 0 && !this.muted) {
+        this.bedroomIndex = (this.bedroomIndex + 1) % this.bedroomPlaylist.length;
+        this.playBedroomTrack();
+      }
+    });
 
     this.ctx = null;
     this.padGain = null;
@@ -69,11 +80,64 @@ export class HouseMusicPlayer {
     }
   }
 
+  setBedroomPlaylist(list) {
+    this.bedroomPlaylist = Array.isArray(list) ? list.filter((t) => t && t.url) : [];
+    if (this.bedroomIndex >= this.bedroomPlaylist.length) this.bedroomIndex = 0;
+    this.emitChange();
+  }
+
+  playBedroomTrack(restart = true) {
+    if (!this.bedroomPlaylist.length) return false;
+    const t = this.bedroomPlaylist[this.bedroomIndex % this.bedroomPlaylist.length];
+    this.stopFallbackPad();
+    this.audioEl.loop = this.bedroomPlaylist.length === 1;
+    const targetHref = new URL(t.url, window.location.href).href;
+    if (this.audioEl.src !== targetHref) {
+      this.audioEl.src = t.url;
+    } else if (restart) {
+      this.audioEl.currentTime = 0;
+    }
+    this.audioEl.volume = this.muted ? 0 : this.volume;
+    if (!this.muted) {
+      this.audioEl.play().catch(() => {});
+    }
+    this.emitChange();
+    return true;
+  }
+
+  playBedroomPlaylist() {
+    if (!this.bedroomPlaylist.length) return false;
+    this.bedroomActive = true;
+    this.currentMood = null;
+    const t = this.bedroomPlaylist[this.bedroomIndex % this.bedroomPlaylist.length];
+    const targetHref = new URL(t.url, window.location.href).href;
+    const sameSrc = this.audioEl.src === targetHref;
+    return this.playBedroomTrack(!sameSrc);
+  }
+
+  nextBedroomTrack() {
+    if (!this.bedroomPlaylist.length) return false;
+    this.bedroomActive = true;
+    this.currentMood = null;
+    this.bedroomIndex = (this.bedroomIndex + 1) % this.bedroomPlaylist.length;
+    return this.playBedroomTrack(true);
+  }
+
+  stopBedroom() {
+    if (!this.bedroomActive) return;
+    this.bedroomActive = false;
+    this.audioEl.pause();
+    this.audioEl.loop = true;
+    this.emitChange();
+  }
+
   setMuted(m) {
     this.muted = !!m;
     if (this.muted) {
       this.audioEl.pause();
       this.stopFallbackPad();
+    } else if (this.bedroomActive) {
+      this.playBedroomTrack(false);
     } else if (this.currentMood) {
       this.playMood(this.currentMood, true);
     }
@@ -81,8 +145,10 @@ export class HouseMusicPlayer {
   }
 
   stop() {
+    this.bedroomActive = false;
     this.currentMood = null;
     this.audioEl.pause();
+    this.audioEl.loop = true;
     this.stopFallbackPad();
     this.emitChange();
   }
@@ -137,7 +203,12 @@ export class HouseMusicPlayer {
 
   playMood(mood, force = false) {
     if (!this.tracks[mood]) return;
+    if (this.bedroomActive && !force) return;
     if (!force && this.currentMood === mood) return;
+    if (force && this.bedroomActive) {
+      this.bedroomActive = false;
+      this.audioEl.loop = true;
+    }
     this.currentMood = mood;
     const t = this.tracks[mood];
     if (this.muted) {
@@ -147,7 +218,8 @@ export class HouseMusicPlayer {
 
     if (t.url) {
       this.stopFallbackPad();
-      if (this.audioEl.src !== new URL(t.url, window.location.origin).href) {
+      this.audioEl.loop = true;
+      if (this.audioEl.src !== new URL(t.url, window.location.href).href) {
         this.audioEl.src = t.url;
       }
       this.audioEl.volume = this.volume;
@@ -161,9 +233,13 @@ export class HouseMusicPlayer {
     this.emitChange();
   }
 
-  // Distance attenuation so Living Room turntable sounds fuller downstairs & hushed upstairs!
+  // Full consistent house-wide volume for active song; spatial attenuation for Living Room turntable moods
   updateSpatial(camPos) {
-    if (this.muted || !this.currentMood) return;
+    if (this.muted || (!this.currentMood && !this.bedroomActive)) return;
+    if (this.bedroomActive) {
+      this.audioEl.volume = this.volume;
+      return;
+    }
     const dist = Math.hypot(camPos.x - -6.08, camPos.y - 1.0, camPos.z - 0.12);
     const factor = Math.max(0.32, Math.min(1.0, 1.15 - dist / 14.0));
     this.audioEl.volume = this.volume * factor;
@@ -172,8 +248,23 @@ export class HouseMusicPlayer {
     }
   }
 
+  cleanTrackName(name) {
+    return String(name || '')
+      .replace(/^bedroom[_-]+(\d+[_-]+)?/i, '')
+      .replace(/\.(mp3|wav|ogg|m4a)$/i, '')
+      .replace(/-?MassTamilan(\.com|\.dev|\.io)?/i, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+  }
+
   getNowPlayingLabel() {
-    if (this.muted || !this.currentMood) return null;
+    if (this.muted) return null;
+    if (this.bedroomActive && this.bedroomPlaylist.length > 0) {
+      const t = this.bedroomPlaylist[this.bedroomIndex % this.bedroomPlaylist.length];
+      const suffix = this.bedroomPlaylist.length > 1 ? ` (${this.bedroomIndex + 1}/${this.bedroomPlaylist.length})` : '';
+      return `♪ ${this.cleanTrackName(t.name)}${suffix}`;
+    }
+    if (!this.currentMood) return null;
     const t = this.tracks[this.currentMood];
     const moodTag = {
       reconcile: 'Reconcile',

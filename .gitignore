@@ -33,7 +33,7 @@ oru life/
 /drawing/
 /our_future_home_share.zip
 
-# Personal photos & copyrighted audio (keep README.txt guides tracked)
+# Copyrighted audio & unused museum folder (keep README.txt guides tracked)
 public/assets/music/*.mp3
 public/assets/music/*.wav
 public/assets/music/*.ogg
@@ -42,14 +42,6 @@ public/assets/audio/*.mp3
 public/assets/audio/*.wav
 public/assets/audio/*.ogg
 public/assets/audio/*.m4a
-public/assets/portraits/*.jpg
-public/assets/portraits/*.jpeg
-public/assets/portraits/*.png
-public/assets/portraits/*.webp
-public/assets/bedroom/*.jpg
-public/assets/bedroom/*.jpeg
-public/assets/bedroom/*.png
-public/assets/bedroom/*.webp
 public/assets/museum/*.jpg
 public/assets/museum/*.jpeg
 public/assets/museum/*.png

@@ -26,18 +26,20 @@ function makeSpeechBubble() {
 
   let currentText = '';
   let currentSpeaker = '';
+  let currentHighlight = false;
 
-  function setText(text, speaker = '') {
-    if (text === currentText && speaker === currentSpeaker) return;
+  function setText(text, speaker = '', highlight = false) {
+    if (text === currentText && speaker === currentSpeaker && highlight === currentHighlight) return;
     currentText = text;
     currentSpeaker = speaker;
+    currentHighlight = !!highlight;
     ctx.clearRect(0, 0, 768, 192);
     if (!text) {
       tex.needsUpdate = true;
       return;
     }
 
-    // Soft glass pill card with subtle drop shadow & bottom pointer tail
+    // Soft glass pill card (glowing warm gold when highlighted for dog bark book alert!)
     const bx = 26;
     const by = 18;
     const bw = 716;
@@ -45,10 +47,10 @@ function makeSpeechBubble() {
     const rad = 34;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(18, 12, 8, 0.34)';
-    ctx.shadowBlur = 18;
+    ctx.shadowColor = currentHighlight ? 'rgba(242, 198, 110, 0.85)' : 'rgba(18, 12, 8, 0.34)';
+    ctx.shadowBlur = currentHighlight ? 28 : 18;
     ctx.shadowOffsetY = 6;
-    ctx.fillStyle = 'rgba(249, 243, 233, 0.94)';
+    ctx.fillStyle = currentHighlight ? 'rgba(42, 28, 15, 0.96)' : 'rgba(249, 243, 233, 0.94)';
     ctx.beginPath();
     ctx.moveTo(bx + rad, by);
     ctx.lineTo(bx + bw - rad, by);
@@ -67,19 +69,19 @@ function makeSpeechBubble() {
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(168, 134, 92, 0.55)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = currentHighlight ? '#f4cf84' : 'rgba(168, 134, 92, 0.55)';
+    ctx.lineWidth = currentHighlight ? 6 : 3;
     ctx.stroke();
 
     if (speaker) {
-      ctx.fillStyle = '#9a7446';
-      ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = currentHighlight ? '#f7d894' : '#9a7446';
+      ctx.font = '700 22px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(speaker.toUpperCase(), 384, 58);
     }
 
-    ctx.fillStyle = '#2c2219';
-    ctx.font = '500 32px Georgia, serif';
+    ctx.fillStyle = currentHighlight ? '#fff7e6' : '#2c2219';
+    ctx.font = currentHighlight ? '600 28px Georgia, serif' : '500 32px Georgia, serif';
     ctx.textAlign = 'center';
     const textY = speaker ? 108 : 96;
     ctx.fillText(text, 384, textY, bw - 56);
@@ -648,8 +650,8 @@ export function buildLife(scene, mats, maxAniso = 8) {
   partnerA.armR.elbow.add(wateringCan);
 
   // Swap primitive capsules for our Blender-sculpted articulated GLB characters (keeps ALL animations!)
-  attachBlenderPerson(partnerA, '/models/couple_her.glb', maxAniso);
-  attachBlenderPerson(partnerB, '/models/couple_him.glb', maxAniso);
+  attachBlenderPerson(partnerA, './public/models/couple_her.glb', maxAniso);
+  attachBlenderPerson(partnerB, './public/models/couple_him.glb', maxAniso);
 
   group.add(partnerA.root);
   group.add(partnerB.root);
@@ -781,6 +783,8 @@ export function buildLife(scene, mats, maxAniso = 8) {
   let lastDogLine = '';
   let dogLineTimer = 0;
   let dogCooldown = 4;
+  let dogBookBarkTimer = 0;
+  let dogBookBarkMsg = '';
   let chorePickA = { mode: '', text: '' };
   let chorePickB = { mode: '', text: '' };
 
@@ -1427,7 +1431,7 @@ export function buildLife(scene, mats, maxAniso = 8) {
 
   const dog = makeCompanionDog();
   dog.root.position.set(dog.x, 0, dog.z);
-  attachBlenderDog(dog, '/models/companion_dog.glb', maxAniso);
+  attachBlenderDog(dog, './public/models/companion_dog.glb', maxAniso);
   group.add(dog.root);
   scene.add(group);
 
@@ -1656,12 +1660,16 @@ export function buildLife(scene, mats, maxAniso = 8) {
     const wantSit = !moving && !onStairNow && dog.idleTime > 1.8 && Math.hypot(camPos.x - dog.x, camPos.z - dog.z) < 3.6;
     dog.sitBlend = THREE.MathUtils.lerp(dog.sitBlend, wantSit ? 1 : 0, Math.min(1, dt * 3.2));
 
-    // Dynamic randomized dog thought bubble when you stand close & pause
+    // Highlighted dog bark bubble takes priority when near a book!
     const distToDog = Math.hypot(camPos.x - dog.x, camPos.z - dog.z);
-    if (showBubbles && !moving && distToDog < 2.2) {
+    if (dogBookBarkTimer > 0) {
+      dogBookBarkTimer -= dt;
+      dog.bubble.setText(dogBookBarkMsg, '🐾 WOOF! WOOF!', true);
+      dog.bubble.mat.opacity = THREE.MathUtils.lerp(dog.bubble.mat.opacity, 1.0, Math.min(1, dt * 8));
+    } else if (showBubbles && !moving && distToDog < 2.2) {
       if (dogLineTimer > 0) {
         dogLineTimer -= dt;
-        dog.bubble.setText(lastDogLine, '');
+        dog.bubble.setText(lastDogLine, '', false);
         dog.bubble.mat.opacity = THREE.MathUtils.lerp(dog.bubble.mat.opacity, 0.9, Math.min(1, dt * 5));
       } else {
         dogCooldown -= dt;
@@ -1843,6 +1851,10 @@ export function buildLife(scene, mats, maxAniso = 8) {
     },
     setShowBubbles(val) {
       showBubbles = !!val;
+    },
+    triggerBookBark(msg, dur = 4.8) {
+      dogBookBarkMsg = msg;
+      dogBookBarkTimer = dur;
     },
     update,
   };

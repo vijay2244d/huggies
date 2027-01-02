@@ -229,14 +229,15 @@ function makeSlotPlaceholderTexture(slotNum) {
   return tex;
 }
 
-// 6. Signature 5-PORTRAIT CURVED WALL GALLERY ascending the rounded staircase!
+// 6. Signature 6-PORTRAIT CURVED WALL GALLERY ascending the rounded staircase!
   // Positioned at eye height along the outer limewash wall so users pass every memory as they climb
   const slotConfigs = [
-    { angle: Math.PI * 0.80, w: 0.78, h: 1.02 },
-    { angle: Math.PI * 0.65, w: 0.82, h: 1.06 },
-    { angle: Math.PI * 0.50, w: 1.02, h: 1.32 }, // center hero frame!
-    { angle: Math.PI * 0.35, w: 0.82, h: 1.06 },
-    { angle: Math.PI * 0.20, w: 0.78, h: 1.02 },
+    { angle: Math.PI * 0.84, w: 0.74, h: 0.98 },
+    { angle: Math.PI * 0.70, w: 0.78, h: 1.02 },
+    { angle: Math.PI * 0.56, w: 0.98, h: 1.28 }, // center hero frame!
+    { angle: Math.PI * 0.43, w: 0.80, h: 1.04 },
+    { angle: Math.PI * 0.30, w: 0.78, h: 1.02 },
+    { angle: Math.PI * 0.16, w: 0.74, h: 0.98 },
   ];
   const portraitSlots = [];
 
@@ -302,21 +303,21 @@ function makeSlotPlaceholderTexture(slotNum) {
     sconceGlow.position.set(0, frameH / 2 + 0.066, 0.15);
     pGroup.add(sconceGlow);
 
-    // Soft warm downward light wash right underneath the sconce bar
+    // Soft warm downward light wash right underneath the sconce bar (subtle so photos never wash out at Night!)
     const washBaseW = Math.max(0.42, cfg.w * 1.08);
     const washBaseH = Math.max(0.42, cfg.h * 0.92);
-    const lightWash = addPictureLightWash(pGroup, cfg.w, cfg.h, frameH / 2, 0.044, 0.36);
+    const lightWash = addPictureLightWash(pGroup, cfg.w, cfg.h, frameH / 2, 0.044, 0.14);
 
-    // Add real point lights on hero + alternate frames (all 5 still have glowing sconces + warm washes!)
+    // Add real point lights on hero + outer frames (keeps GPU light count identical!)
     let pLight = null;
-    if (idx === 0 || idx === 2 || idx === 4) {
-      pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
+    if (idx === 0 || idx === 2 || idx === 5) {
+      pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.15 : 0.85, 3.8, 1.7);
       pLight.position.set(0, frameH / 2 - 0.05, 0.48);
       pGroup.add(pLight);
       warmLights.push({
         light: pLight,
         baseDay: idx === 2 ? 0.65 : 0.42,
-        baseNight: idx === 2 ? 2.9 : 2.1,
+        baseNight: idx === 2 ? 1.35 : 1.05,
       });
     }
 

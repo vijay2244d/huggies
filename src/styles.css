@@ -62,20 +62,80 @@ html, body {
   backdrop-filter: none;
 }
 
+/* Highlighted Dog Bark Book Alert */
+.dog-bark-alert {
+  position: fixed;
+  left: 50%;
+  top: 72px;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(42, 29, 16, 0.94), rgba(26, 18, 12, 0.94));
+  border: 1.5px solid #f0cb84;
+  box-shadow: 0 0 0 4px rgba(240, 203, 132, 0.22), 0 18px 40px rgba(0, 0, 0, 0.52);
+  color: #fff5e0;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  animation: barkAlertPop 0.35s cubic-bezier(0.22, 1, 0.36, 1), barkGlowPulse 1.6s ease-in-out infinite;
+}
+
+.bark-badge {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e7bf72, #f7dfaa);
+  color: #2c1b0e;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.bark-text {
+  font-weight: 500;
+}
+
+@keyframes barkAlertPop {
+  from { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
+  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+@keyframes barkGlowPulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(240, 203, 132, 0.22), 0 18px 40px rgba(0, 0, 0, 0.52); }
+  50%      { box-shadow: 0 0 0 8px rgba(240, 203, 132, 0.38), 0 18px 42px rgba(240, 198, 118, 0.26); }
+}
+
+.intro-card-hidden {
+  display: none;
+}
+
+.intro-card.is-revealing {
+  animation: introCardIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes introCardIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .intro-loader {
-  margin: -6px auto 24px;
-  max-width: 390px;
-  transition: opacity 0.45s ease, transform 0.45s ease, max-height 0.45s ease, margin 0.45s ease;
-  max-height: 60px;
-  overflow: hidden;
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  width: min(390px, calc(100vw - 48px));
+  z-index: 32;
+  transition: opacity 0.45s ease, transform 0.45s ease;
 }
 
 .intro-loader.is-done {
   opacity: 0;
-  transform: translateY(-4px);
-  max-height: 0;
-  margin-top: 0;
-  margin-bottom: 14px;
+  transform: translate(-50%, 6px);
   pointer-events: none;
 }
 
@@ -317,6 +377,137 @@ kbd {
   font-weight: 500;
   backdrop-filter: blur(10px);
   white-space: nowrap;
+}
+
+/* Open Bedside Book Reveal Modal (Tamil Quote) */
+.book-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(12, 9, 7, 0.72);
+  backdrop-filter: blur(8px);
+  animation: bookFadeIn 0.28s ease;
+}
+
+@keyframes bookFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.book-spread {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 14px 1.25fr;
+  width: min(680px, 92vw);
+  min-height: 360px;
+  border-radius: 14px;
+  background: #4b2024;
+  padding: 12px;
+  box-shadow: 0 36px 90px rgba(0, 0, 0, 0.68), inset 0 0 0 1px rgba(235, 204, 146, 0.35);
+  animation: bookOpenPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bookOpenPop {
+  from { transform: scale(0.92) translateY(14px); opacity: 0; }
+  to   { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+.book-page {
+  background: linear-gradient(135deg, #fbf6ec, #f2e8d4);
+  color: #3a231c;
+  border-radius: 6px;
+  padding: 36px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-shadow: inset 0 0 0 1px rgba(176, 140, 88, 0.28);
+}
+
+.book-page-left {
+  background: linear-gradient(90deg, #f3e9d6 0%, #fbf6ec 88%, #e4d4b9 100%);
+}
+
+.book-page-right {
+  background: linear-gradient(90deg, #e2d1b5 0%, #fbf6ec 14%, #f6ede0 100%);
+}
+
+.book-spine {
+  background: linear-gradient(90deg, rgba(45, 22, 18, 0.32), rgba(20, 10, 8, 0.52), rgba(45, 22, 18, 0.32));
+}
+
+.book-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.26em;
+  color: #9e7542;
+  margin-bottom: 18px;
+}
+
+.book-ornament {
+  font-size: 26px;
+  color: #b4744f;
+  margin-bottom: 14px;
+}
+
+.book-caption {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 20px;
+  color: #6e5242;
+}
+
+.book-tamil-quote {
+  font-family: 'Nirmala UI', 'Latha', 'Noto Serif Tamil', Georgia, serif;
+  font-size: clamp(22px, 3vw, 30px);
+  font-weight: 600;
+  line-height: 1.75;
+  color: #361d17;
+  margin-bottom: 22px;
+}
+
+.book-subline {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 18px;
+  color: #9e7542;
+}
+
+.book-close {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(130, 92, 52, 0.3);
+  background: rgba(255, 250, 240, 0.9);
+  color: #3a231c;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.book-close:hover {
+  background: #fff;
+  transform: scale(1.08);
+}
+
+@media (max-width: 600px) {
+  .book-spread {
+    grid-template-columns: 1fr;
+    min-height: 280px;
+  }
+  .book-page-left, .book-spine {
+    display: none;
+  }
 }
 
 .url-input {

@@ -10,6 +10,7 @@ import { buildHouse } from './buildHouse.js';
 import { buildStaircase } from './buildStaircase.js';
 import { buildLife } from './buildLife.js';
 import { buildMuseumAndGarage } from './buildMuseumAndGarage.js';
+import { buildButterflies } from './buildButterflies.js';
 import { loadRealHdris, loadRealFurniture, loadCustomModels } from './loadRealAssets.js';
 import { StepAudioEngine } from './audio.js';
 import { AmbianceEngine } from './ambiance.js';
@@ -151,8 +152,14 @@ const {
   placeholders,
   interactables: houseInteractables,
   updateElectronics,
+  updateFrontDoor,
+  toggleFrontDoor,
+  isFrontDoorOpen,
+  setFrontDoorOpen,
   updateBedroomDoor,
   updateBedroomSwitch,
+  updateBedBook,
+  setBedBookOpen,
   setBedroomSwitchState,
   setBedroomFlicker,
   toggleBedroomDoor,
@@ -166,6 +173,7 @@ const {
 const { portraitSlots, diaryMesh } = buildStaircase(scene, mats, warmLights);
 buildMuseumAndGarage(scene, mats, warmLights, maxAniso);
 const life = buildLife(scene, mats, maxAniso);
+const butterflies = buildButterflies(scene);
 life.setOnAutoOpenBedroomDoor(() => setBedroomDoorOpen(true));
 const ambiance = new AmbianceEngine();
 const music = new HouseMusicPlayer();
@@ -176,13 +184,18 @@ const musicMuteBtn = document.getElementById('btn-music-mute');
 music.onChange = (label) => {
   if (label) {
     musicPill.textContent = label;
+    musicPill.title = music.bedroomActive ? 'Click for next bedroom song' : '';
+    musicPill.style.cursor = music.bedroomActive ? 'pointer' : 'default';
     musicPill.classList.remove('hidden');
   } else {
     musicPill.classList.add('hidden');
   }
 };
+musicPill.addEventListener('click', () => {
+  if (music.bedroomActive) music.nextBedroomTrack();
+});
 life.setOnMoodRequest((mood) => {
-  if (musicMoodSetting === 'auto') music.playMood(mood);
+  if (musicMoodSetting === 'auto' && !music.bedroomActive) music.playMood(mood);
 });
 let bedroomLightMode = 'off';
 let pitchBlackAmt = 0;
@@ -556,11 +569,14 @@ function applyTimeOfDay(val) {
   baseOculusIntensity = ocInt;
 
   // Ramp interior lamps, under-tread LED strips, canopy fairy bulbs, and paper shades
-  const bedLightMul = bedroomLightMode === 'off' ? 0 : bedroomLightMode === 'soft' ? 0.55 : bedroomLightMode === 'bright' ? 1.8 : 1.0;
+  // (balanced bedroom 'bright' cap prevents 11 overlapping lights from washing out white walls & quotes!)
+  const bedLightMul = bedroomLightMode === 'off' ? 0 : bedroomLightMode === 'soft' ? 0.42 : bedroomLightMode === 'bright' ? 0.62 : 0.72;
   for (const w of warmLights) {
     const isBed = bedroomLights.includes(w);
     const val = THREE.MathUtils.lerp(w.baseDay, w.baseNight, lampMix);
-    const target = isBed ? (bedroomLightMode === 'bright' ? Math.max(val, w.baseNight * 1.15) : val * bedLightMul) : val;
+    const target = isBed
+      ? (bedroomLightMode === 'bright' ? Math.max(w.baseDay, w.baseNight) * 0.60 : val * bedLightMul)
+      : val;
     w.baseIntensity = target;
     w.light.intensity = target;
   }
@@ -571,7 +587,7 @@ function applyTimeOfDay(val) {
   if (bedroomBulbMats) {
     baseBedBulbEmit = bedroomLightMode === 'off'
       ? 0.0
-      : THREE.MathUtils.lerp(0.85, 3.6, lampMix) * (bedroomLightMode === 'soft' ? 0.6 : 1.0);
+      : THREE.MathUtils.lerp(0.75, 1.45, lampMix) * (bedroomLightMode === 'soft' ? 0.65 : 1.0);
     for (const bm of bedroomBulbMats) bm.emissiveIntensity = baseBedBulbEmit;
   }
 
@@ -749,13 +765,20 @@ function getSurface(x, z, onStair) {
 
   // Restore saved House Music tracks (IndexedDB first, then /api/music folder auto-scan!)
   try {
-    const mRes = await fetch('/api/music');
+    const mRes = await fetch('./api/music');
     if (mRes.ok) {
       const mData = await mRes.json();
       if (mData.tracks) {
         for (const [mood, info] of Object.entries(mData.tracks)) {
           music.setTrackUrl(mood, info.url, info.name, true);
           if (mood === 'reconcile') musicStatusEl.textContent = `Auto-loaded: ${info.name}`;
+        }
+      }
+      if (Array.isArray(mData.bedroom) && mData.bedroom.length > 0) {
+        music.setBedroomPlaylist(mData.bedroom);
+        musicStatusEl.textContent = `Ready: Maya Nadhi (${mData.bedroom.length} song)`;
+        if (enteredHouse && !music.bedroomActive && !music.muted) {
+          music.playBedroomPlaylist();
         }
       }
     }
@@ -771,13 +794,27 @@ function getSurface(x, z, onStair) {
 
   let serverAssets = { portraits: [], audio: null };
   try {
-    const res = await fetch('/api/assets');
+    const res = await fetch('./api/assets');
     if (res.ok) serverAssets = await res.json();
   } catch { }
+  // Static fallback for GitHub Pages (no Node /api/assets server) so all 6 staircase portraits load directly!
+  if (!Array.isArray(serverAssets.portraits) || serverAssets.portraits.length === 0) {
+    serverAssets.portraits = [
+      './public/assets/portraits/IMG-20251122-WA0046.jpg',
+      './public/assets/portraits/Screenshot_20250510_202358.jpg',
+      './public/assets/portraits/Snapchat-459822264.jpg',
+      './public/assets/portraits/Snapchat-1492672411.jpg',
+      './public/assets/portraits/Snapchat-1933457442.jpg',
+      './public/assets/portraits/Snapchat-2107241357.jpg',
+    ];
+  }
 
-  // Load saved browser portraits first; otherwise auto-load from public/assets/portraits/
+  // Load from folder if it has newer/extra portraits; otherwise restore saved browser portraits
   const savedPortraits = await loadSetting('portraits');
-  if (Array.isArray(savedPortraits) && savedPortraits.length > 0) {
+  const preferFolder =
+    Array.isArray(serverAssets.portraits) &&
+    serverAssets.portraits.length > (Array.isArray(savedPortraits) ? savedPortraits.length : 0);
+  if (!preferFolder && Array.isArray(savedPortraits) && savedPortraits.length > 0) {
     let loaded = 0;
     savedPortraits.slice(0, portraitSlots.length).forEach((dataUrl, i) => {
       texLoader.load(dataUrl, (t) => {
@@ -1002,14 +1039,94 @@ function toggleBedroomLights() {
   if (bedroomLightSelect) bedroomLightSelect.value = bedroomLightMode;
   setBedroomSwitchState(turningOn);
   applyTimeOfDay(timeOfDay);
-  if (turningOn) triggerBedroomFlicker();
-  else bedroomFlickerT = -1;
+  if (turningOn) {
+    triggerBedroomFlicker();
+    if (!music.bedroomActive && !music.muted) music.playBedroomPlaylist();
+  } else {
+    bedroomFlickerT = -1;
+  }
   playSwitchClick(turningOn);
+}
+
+const bedBookModal = document.getElementById('bed-book-modal');
+const btnCloseBook = document.getElementById('btn-close-book');
+function openBedBookModal() {
+  document.exitPointerLock?.();
+  setBedBookOpen(true);
+  bedBookModal?.classList.remove('hidden');
+  playSwitchClick(true);
+}
+function closeBedBookModal() {
+  bedBookModal?.classList.add('hidden');
+  setBedBookOpen(false);
+}
+btnCloseBook?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeBedBookModal();
+});
+bedBookModal?.addEventListener('click', (e) => {
+  if (e.target === bedBookModal) closeBedBookModal();
+});
+
+// Realistic warm double dog bark ("Woof! Woof!") synthesized via Web Audio
+function playDogBark() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = playDogBark._ctx || (playDogBark._ctx = new AudioCtx());
+    if (ctx.state === 'suspended') ctx.resume();
+    const now = ctx.currentTime;
+    [0, 0.24].forEach((offset, i) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const baseF = i === 0 ? 410 : 370;
+      osc.frequency.setValueAtTime(baseF * 0.8, t);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 1.25, t + 0.045);
+      osc.frequency.exponentialRampToValueAtTime(165, t + 0.16);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(920, t);
+      filter.Q.value = 1.8;
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.24, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  } catch { }
+}
+const dogBarkAlertEl = document.getElementById('dog-bark-alert');
+const dogBarkTextEl = document.getElementById('dog-bark-text');
+let dogBarkToastTimer = null;
+const bookAlertState = {
+  diary: { armed: true, x: -2.07, z: 1.56, floorY: 0, msg: "See, there's a diary book right there — just look into that!" },
+  bedBook: { armed: true, x: -0.07, z: 0.22, floorY: HOUSE.firstFloorY, msg: "See, there's a book beside the cot — just look into that!" },
+};
+function triggerDogBookAlert(msg) {
+  playDogBark();
+  life.triggerBookBark(msg, 4.8);
+  if (dogBarkAlertEl && dogBarkTextEl) {
+    dogBarkTextEl.textContent = msg;
+    dogBarkAlertEl.classList.remove('hidden');
+    if (dogBarkToastTimer) clearTimeout(dogBarkToastTimer);
+    dogBarkToastTimer = setTimeout(() => {
+      dogBarkAlertEl.classList.add('hidden');
+    }, 4800);
+  }
 }
 
 function handleInteract(type) {
   if (type === 'diary') {
     openDiaryWebsite();
+  } else if (type === 'bedBook') {
+    openBedBookModal();
+  } else if (type === 'frontDoor') {
+    toggleFrontDoor();
   } else if (type === 'bedroomDoor') {
     toggleBedroomDoor();
   } else if (type === 'bedroomLightSwitch') {
@@ -1030,12 +1147,21 @@ diaryUrlInput.addEventListener('input', (e) => {
 });
 document.getElementById('btn-open-diary').addEventListener('click', openDiaryWebsite);
 
-// Subtle physical latch / soft wood-stop sound when the hinged Bedroom Door opens or closes
+// Subtle physical latch / soft wood-stop sound + swirling 3D butterflies burst out toward POV on unlock/open!
 setOnDoorLatch((opening) => {
   audio.playStep('oak', opening ? 0.45 : 0.62);
+  if (opening) {
+    const nearDoor = Math.hypot(camera.position.x - 0.4, camera.position.z - 1.72) < 6.5
+      && camera.position.y > HOUSE.firstFloorY - 0.8;
+    if (nearDoor) butterflies.triggerBurst(camera.position, elapsed);
+  }
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && bedBookModal && !bedBookModal.classList.contains('hidden')) {
+    closeBedBookModal();
+    return;
+  }
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
   const code = e.code;
   keys.add(code);
@@ -1064,6 +1190,7 @@ renderer.domElement.addEventListener('click', (e) => {
   audio.ensureContext();
   if (!introOverlay.classList.contains('hidden')) return;
   if (!drawer.classList.contains('hidden')) return;
+  if (bedBookModal && !bedBookModal.classList.contains('hidden')) return;
 
   // Check if player clicked "Our Diary" book or Bedroom Door!
   if (locked && hoveredInteract) {
@@ -1192,7 +1319,7 @@ function finishIntroLoading() {
   loadCompleted = true;
   if (loadBarFill) loadBarFill.style.width = '100%';
   if (loadPctEl) loadPctEl.textContent = '100%';
-  if (loadStatusEl) loadStatusEl.textContent = 'Ready to step inside';
+  if (loadStatusEl) loadStatusEl.textContent = 'Ready';
   btnEnter?.classList.remove('is-waiting');
   btnEnter?.classList.add('is-ready');
   btnTourStart?.classList.remove('is-waiting');
@@ -1200,7 +1327,7 @@ function finishIntroLoading() {
   setTimeout(() => {
     introOverlay?.classList.remove('is-loading');
     introLoader?.classList.add('is-done');
-  }, 260);
+  }, 240);
 }
 function describeLoadingAsset(url = '') {
   const lower = String(url).toLowerCase();
@@ -1225,19 +1352,24 @@ THREE.DefaultLoadingManager.onLoad = () => {
 // Safety fallback so a slow or optional missing asset never blocks the intro screen
 setTimeout(finishIntroLoading, 10000);
 
+let enteredHouse = false;
 btnEnter.addEventListener('click', () => {
+  enteredHouse = true;
   finishIntroLoading();
   audio.ensureContext();
   ambiance.ensureStarted();
+  music.playBedroomPlaylist();
   introOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
   renderer.domElement.requestPointerLock?.();
 });
 
 btnTourStart.addEventListener('click', () => {
+  enteredHouse = true;
   finishIntroLoading();
   audio.ensureContext();
   ambiance.ensureStarted();
+  music.playBedroomPlaylist();
   introOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
   tourActive = true;
@@ -1262,8 +1394,12 @@ document.getElementById('bedroom-light-mode').addEventListener('change', (e) => 
   bedroomLightMode = e.target.value;
   setBedroomSwitchState(bedroomLightMode !== 'off');
   applyTimeOfDay(timeOfDay);
-  if (wasOff && bedroomLightMode !== 'off') triggerBedroomFlicker();
-  else if (bedroomLightMode === 'off') bedroomFlickerT = -1;
+  if (wasOff && bedroomLightMode !== 'off') {
+    triggerBedroomFlicker();
+    if (!music.bedroomActive && !music.muted) music.playBedroomPlaylist();
+  } else if (bedroomLightMode === 'off') {
+    bedroomFlickerT = -1;
+  }
 });
 document.getElementById('dog-mode').addEventListener('change', (e) => {
   life.setDogFollow(e.target.value === 'follow');
@@ -1578,7 +1714,7 @@ function animate() {
         const tryAxis = (nx, nz) => {
           const info = evaluateWalkable(nx, nz, player.floorY);
           if (!info.valid) return false;
-          if (isBlocked(nx, nz, player.x, player.z, info.floorY, isBedroomDoorOpen())) return false;
+          if (isBlocked(nx, nz, player.x, player.z, info.floorY, isBedroomDoorOpen(), isFrontDoorOpen())) return false;
           player.x = nx;
           player.z = nz;
           player.floorY = info.floorY;
@@ -1671,9 +1807,12 @@ function animate() {
     }
   }
 
-  // Update living couple household activities, hinged Bedroom Door, wall switch & loyal companion dog!
+  // Update living couple household activities, hinged Bedroom Door, wall switch, butterfly burst & companion dog!
+  updateFrontDoor(dt);
   updateBedroomDoor(dt);
   updateBedroomSwitch(dt);
+  updateBedBook(dt);
+  butterflies.update(dt, elapsed);
 
   // Smooth ABSOLUTE pure #000000 pitch-black darkness inside the Bedroom when switch is OFF
   // (kills ALL leaking wall/stair lights, GI bounce decals, emissives, dust & shafts — ONLY faint radium moon/stars remain!)
@@ -1735,8 +1874,23 @@ function animate() {
     }
   }
 
-  // Subtle interactive prompt when aiming at "Our Diary" book, Bedroom Door, or Fetch Ball
-  if (!tourActive && introOverlay.classList.contains('hidden') && drawer.classList.contains('hidden')) {
+  // Dog alerts & barks whenever POV comes close to either book (Our Diary or Bedside Book)!
+  if (!tourActive && introOverlay.classList.contains('hidden')) {
+    for (const [key, b] of Object.entries(bookAlertState)) {
+      const sameFloor = Math.abs(player.smoothFloorY - b.floorY) < 1.2;
+      const dist = Math.hypot(player.x - b.x, player.z - b.z);
+      const visible = key !== 'bedBook' || bedroomLightMode !== 'off';
+      if (sameFloor && visible && dist < 2.8 && b.armed) {
+        b.armed = false;
+        triggerDogBookAlert(b.msg);
+      } else if (!sameFloor || dist > 3.8) {
+        b.armed = true;
+      }
+    }
+  }
+
+  // Subtle interactive prompt when aiming at "Our Diary" book, Bedside Book, Doors/Levers, Switch, or Fetch Ball
+  if (!tourActive && introOverlay.classList.contains('hidden') && drawer.classList.contains('hidden') && (!bedBookModal || bedBookModal.classList.contains('hidden'))) {
     raycaster.setFromCamera(centerNdc, camera);
     const hits = raycaster.intersectObjects(interactTargets, false);
     if (hits.length > 0 && hits[0].distance <= 4.8) {
@@ -1745,11 +1899,15 @@ function animate() {
       interactPrompt.textContent =
         hoveredInteract === 'diary'
           ? 'Click or press E — Open Our Diary ↗'
-          : hoveredInteract === 'ball'
-            ? 'Click or press E — Kick Fetch Ball'
-            : hoveredInteract === 'bedroomLightSwitch'
-              ? `Click or press E — Turn Bedroom Lights ${bedroomLightMode === 'off' ? 'ON' : 'OFF'}`
-              : `Click or press E — ${isBedroomDoorOpen() ? 'Close' : 'Open'} Bedroom Door`;
+          : hoveredInteract === 'bedBook'
+            ? 'Click or press E — Open Bedside Book'
+            : hoveredInteract === 'ball'
+              ? 'Click or press E — Kick Fetch Ball'
+              : hoveredInteract === 'bedroomLightSwitch'
+                ? `Click or press E — Turn Bedroom Lights ${bedroomLightMode === 'off' ? 'ON' : 'OFF'}`
+                : hoveredInteract === 'frontDoor'
+                  ? `Click lever or press E — ${isFrontDoorOpen() ? 'Close' : 'Open'} Entrance Door`
+                  : `Click lever or press E — ${isBedroomDoorOpen() ? 'Close' : 'Open'} Bedroom Door`;
     } else {
       hoveredInteract = null;
       interactPrompt.classList.add('hidden');

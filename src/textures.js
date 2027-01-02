@@ -277,19 +277,145 @@ export function createMaterials(maxAnisotropy = 8) {
       hctx.fillRect(px, jointY, pw, 3.5);
     }
   }
+  // 2B. Polished White & Warm-Grey Veined Marble Tile Floor (2x2 large-format slabs w/ fine grout)
+  const marbleTileCol = makeCanvas(1024, 1024);
+  const marbleTileHgt = makeCanvas(1024, 1024);
+  const marbleTileRgh = makeCanvas(1024, 1024);
+  {
+    const ctx = marbleTileCol.getContext('2d');
+    const hctx = marbleTileHgt.getContext('2d');
+    const rctx = marbleTileRgh.getContext('2d');
+    const rnd = seededRand(812);
+    const tileSz = 512;
+    const baseTones = ['#f3efe9', '#ece8e1', '#f0ece5', '#e9e5de'];
+
+    hctx.fillStyle = '#d4d4d4';
+    hctx.fillRect(0, 0, 1024, 1024);
+    rctx.fillStyle = '#343434'; // polished marble faces (~0.20 raw * material roughness)
+    rctx.fillRect(0, 0, 1024, 1024);
+
+    for (let ty = 0; ty < 2; ty++) {
+      for (let tx = 0; tx < 2; tx++) {
+        const ox = tx * tileSz;
+        const oy = ty * tileSz;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(ox, oy, tileSz, tileSz);
+        ctx.clip();
+
+        // Subtle warm-alabaster base with gentle tonal variation per tile
+        ctx.fillStyle = baseTones[(ty * 2 + tx) % baseTones.length];
+        ctx.fillRect(ox, oy, tileSz, tileSz);
+
+        // Soft mineral clouding blotches
+        for (let c = 0; c < 14; c++) {
+          const cx = ox + rnd() * tileSz;
+          const cy = oy + rnd() * tileSz;
+          const cr = 70 + rnd() * 145;
+          const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, cr);
+          const warm = rnd() > 0.42;
+          g.addColorStop(0.0, warm ? 'rgba(206, 198, 186, 0.22)' : 'rgba(182, 180, 176, 0.18)');
+          g.addColorStop(1.0, 'rgba(240, 236, 230, 0.0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Organic primary & secondary meandering warm-grey marble veins
+        const angle = (tx + ty) % 2 === 0 ? 0.52 + (rnd() - 0.5) * 0.25 : -0.48 + (rnd() - 0.5) * 0.25;
+        const drawVein = (startY, width, alpha, col) => {
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = width;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          const ph1 = rnd() * Math.PI * 2;
+          const ph2 = rnd() * Math.PI * 2;
+          let py = startY;
+          for (let s = -40; s <= tileSz + 60; s += 16) {
+            const wave = Math.sin(s * 0.013 + ph1) * 34 + Math.cos(s * 0.031 + ph2) * 14;
+            const px = ox + s;
+            const yy = oy + py + (s - tileSz / 2) * Math.tan(angle) * 0.55 + wave;
+            if (s === -40) ctx.moveTo(px, yy);
+            else ctx.lineTo(px, yy);
+          }
+          ctx.stroke();
+          ctx.restore();
+        };
+
+        // Bold soft mineral veins
+        for (let v = 0; v < 3; v++) {
+          const sy = 80 + rnd() * 350;
+          drawVein(sy, 14 + rnd() * 16, 0.10 + rnd() * 0.08, '#9e978d');
+          drawVein(sy + (rnd() - 0.5) * 18, 3.0 + rnd() * 3.5, 0.26 + rnd() * 0.16, '#888078');
+        }
+        // Fine branching hairline veins
+        for (let v = 0; v < 6; v++) {
+          const sy = 20 + rnd() * 470;
+          drawVein(sy, 0.9 + rnd() * 1.6, 0.18 + rnd() * 0.18, '#7a736b');
+        }
+
+        // Subtle gloss variation across polished stone face
+        for (let g = 0; g < 6; g++) {
+          const gx = ox + rnd() * tileSz;
+          const gy = oy + rnd() * tileSz;
+          const gr = 60 + rnd() * 110;
+          const rg = rctx.createRadialGradient(gx, gy, 8, gx, gy, gr);
+          rg.addColorStop(0.0, rnd() > 0.5 ? 'rgba(34, 34, 34, 0.55)' : 'rgba(66, 66, 66, 0.45)');
+          rg.addColorStop(1.0, 'rgba(52, 52, 52, 0.0)');
+          rctx.fillStyle = rg;
+          rctx.beginPath();
+          rctx.arc(gx, gy, gr, 0, Math.PI * 2);
+          rctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Crisp razor-thin rectified warm-grey grout lines + beveled tile edges
+    const drawGrout = (isHoriz, pos) => {
+      const gw = 5;
+      const half = Math.floor(gw / 2);
+      ctx.fillStyle = '#aba59c';
+      hctx.fillStyle = '#242424';
+      rctx.fillStyle = '#e4e4e4'; // matte grout contrasts cleanly with glossy marble!
+      if (isHoriz) {
+        ctx.fillRect(0, pos - half, 1024, gw);
+        hctx.fillRect(0, pos - half - 2, 1024, gw + 4);
+        rctx.fillRect(0, pos - half, 1024, gw);
+        // Subtle chamfer highlight beside grout
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.fillRect(0, pos + half + 1, 1024, 2);
+      } else {
+        ctx.fillRect(pos - half, 0, gw, 1024);
+        hctx.fillRect(pos - half - 2, 0, gw + 4, 1024);
+        rctx.fillRect(pos - half, 0, gw, 1024);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.fillRect(pos + half + 1, 0, 2, 1024);
+      }
+    };
+    drawGrout(true, 0);
+    drawGrout(true, 512);
+    drawGrout(false, 0);
+    drawGrout(false, 512);
+  }
   const oakFloor = new THREE.MeshPhysicalMaterial({
-    map: configureTex(oakFloorCol, 2.8, 2.8, true),
-    normalMap: configureTex(heightToNormalCanvas(oakFloorHgt, 2.5), 2.8, 2.8, false),
-    normalScale: new THREE.Vector2(0.68, 0.68),
-    roughnessMap: configureTex(oakFloorRgh, 2.8, 2.8, false),
-    roughness: 0.46,
-    metalness: 0.015,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.36,
-    envMapIntensity: 1.25,
+    map: configureTex(marbleTileCol, 5.2, 4.2, true),
+    normalMap: configureTex(heightToNormalCanvas(marbleTileHgt, 1.8), 5.2, 4.2, false),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: configureTex(marbleTileRgh, 5.2, 4.2, false),
+    roughness: 0.34,
+    metalness: 0.02,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.38,
   });
-  oakFloor.map.offset.set(0.11, 0.23);
-  applyMacroVariation(oakFloor, 0.42, 0.14);
+  oakFloor.map.offset.set(0.0, 0.0);
+  oakFloor.normalMap.offset.set(0.0, 0.0);
+  oakFloor.roughnessMap.offset.set(0.0, 0.0);
+  applyMacroVariation(oakFloor, 0.24, 0.06);
 
   // 3. Architectural White Oak Joinery (cabinets, floating stair treads, slats, headboard, doors)
   const oakJoinCol = makeCanvas(512, 512);
@@ -715,7 +841,7 @@ export function applyScannedTextures(mats, maxAnisotropy = GLOBAL_MAX_ANISO) {
     const p = (file, isColor) =>
       new Promise((resolve) => {
         loader.load(
-          `/textures/${folder}/${file}`,
+          `./public/textures/${folder}/${file}`,
           (t) => resolve(setup(t, isColor)),
           undefined,
           () => resolve(null)
@@ -742,16 +868,7 @@ export function applyScannedTextures(mats, maxAnisotropy = GLOBAL_MAX_ANISO) {
     mats.ceiling.needsUpdate = true;
   });
 
-  // 2. Real wide-plank light European oak floor (macro variation breaks tiling!)
-  loadSet('laminate_floor_02', 2.8, 2.8, ({ map, normalMap, roughnessMap }) => {
-    if (map) { map.offset.set(0.11, 0.23); mats.oakFloor.map = map; mats.oakFloor.color.set('#efe3d2'); }
-    if (normalMap) { normalMap.offset.set(0.11, 0.23); mats.oakFloor.normalMap = normalMap; mats.oakFloor.normalScale.set(0.88, 0.88); }
-    if (roughnessMap) { roughnessMap.offset.set(0.11, 0.23); mats.oakFloor.roughnessMap = roughnessMap; mats.oakFloor.roughness = 0.52; }
-    mats.oakFloor.clearcoat = 0.22;
-    mats.oakFloor.clearcoatRoughness = 0.36;
-    mats.oakFloor.envMapIntensity = 1.25;
-    mats.oakFloor.needsUpdate = true;
-  });
+  // 2. Indoor floor keeps our polished white & warm-grey veined marble tile slabs (skip wood overwrite!)
 
   // 3. Real scanned white oak veneer (cabinets, floating stair treads, slats, headboard, doors)
   loadSet('white_oak_veneer', 1.4, 2.0, ({ map, normalMap, roughnessMap }) => {

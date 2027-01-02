@@ -24,8 +24,8 @@ export function loadRealHdris(renderer, onLoaded) {
     });
 
   Promise.all([
-    loadOne('/models/hdri/courtyard.hdr'),
-    loadOne('/models/hdri/courtyard_night.hdr'),
+    loadOne('./public/models/hdri/courtyard.hdr'),
+    loadOne('./public/models/hdri/courtyard_night.hdr'),
   ]).then(([dayEnv, nightEnv]) => {
     pmrem.dispose();
     if (dayEnv || nightEnv) onLoaded({ dayEnv, nightEnv });
@@ -108,7 +108,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
     // keep the matching oatmeal linen sofa facing the TV and remove the coffee table.
 
     // 1. Living Room Modern Sculpted Armchair
-    loadPlacedGltf(loader, '/models/modern_arm_chair_01/modern_arm_chair_01.gltf', {
+    loadPlacedGltf(loader, './public/models/modern_arm_chair_01/modern_arm_chair_01.gltf', {
       x: -2.3, y: 0.028, z: -2.95,
       targetHeight: 0.84,
       rotY: -Math.PI * 0.78,
@@ -120,7 +120,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
     }),
 
     // 2. Bedroom Modern Sculpted Corner Chair
-    loadPlacedGltf(loader, '/models/modern_arm_chair_01/modern_arm_chair_01.gltf', {
+    loadPlacedGltf(loader, './public/models/modern_arm_chair_01/modern_arm_chair_01.gltf', {
       x: -5.05, y: HOUSE.firstFloorY + 0.028, z: -3.05,
       targetHeight: 0.82,
       rotY: Math.PI * 0.25,
@@ -132,7 +132,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
     }),
 
     // 3. Real Wooden Cabinet / Credenza beneath the 65" Frame OLED TV (exact height 0.82m so soundbar/turntable/lamp sit flush!)
-    loadPlacedGltf(loader, '/models/modern_wooden_cabinet/modern_wooden_cabinet.gltf', {
+    loadPlacedGltf(loader, './public/models/modern_wooden_cabinet/modern_wooden_cabinet.gltf', {
       x: -6.12, y: 0.0, z: 1.2,
       targetHeight: 0.82,
       rotY: Math.PI / 2,
@@ -144,7 +144,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
     }),
 
     // 6. Real Photo-Scanned Potted Plants (Living room corner, doorstep & bedroom!)
-    loadPlacedGltf(loader, '/models/potted_plant_01/potted_plant_01.gltf', {
+    loadPlacedGltf(loader, './public/models/potted_plant_01/potted_plant_01.gltf', {
       x: -5.35, y: 0.0, z: -3.15,
       targetHeight: 1.48,
     }).then((m) => {
@@ -153,7 +153,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.indoorTree) placeholders.indoorTree.visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/potted_plant_02/potted_plant_02.gltf', {
+    loadPlacedGltf(loader, './public/models/potted_plant_02/potted_plant_02.gltf', {
       x: -5.28, y: -0.06, z: HOUSE.maxZ + 0.72,
       targetHeight: 0.92,
     }).then((m) => {
@@ -162,7 +162,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.porchPlanters?.[0]) placeholders.porchPlanters[0].visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/potted_plant_02/potted_plant_02.gltf', {
+    loadPlacedGltf(loader, './public/models/potted_plant_02/potted_plant_02.gltf', {
       x: -3.02, y: -0.06, z: HOUSE.maxZ + 0.72,
       targetHeight: 0.9,
       rotY: 1.4,
@@ -172,13 +172,13 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.porchPlanters?.[1]) placeholders.porchPlanters[1].visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/potted_plant_01/potted_plant_01.gltf', {
+    loadPlacedGltf(loader, './public/models/potted_plant_01/potted_plant_01.gltf', {
       x: -5.45, y: HOUSE.firstFloorY, z: 1.85,
       targetHeight: 1.05,
     }).then((m) => { if (m) realGroup.add(m); }),
 
     // 7. Real Artisan Ceramic Vases & Carved Wooden Bowl!
-    loadPlacedGltf(loader, '/models/ceramic_vase_01/ceramic_vase_01.gltf', {
+    loadPlacedGltf(loader, './public/models/ceramic_vase_01/ceramic_vase_01.gltf', {
       x: 3.92, y: 0.92, z: -1.35,
       targetHeight: 0.34,
     }).then((m) => {
@@ -187,8 +187,8 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.kitchenVase) placeholders.kitchenVase.visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/ceramic_vase_01/ceramic_vase_01.gltf', {
-      x: -0.04, y: HOUSE.firstFloorY + 0.54, z: 0.15,
+    loadPlacedGltf(loader, './public/models/ceramic_vase_01/ceramic_vase_01.gltf', {
+      x: 0.08, y: HOUSE.firstFloorY + 0.585, z: 0.03,
       targetHeight: 0.22,
     }).then((m) => {
       if (m) {
@@ -196,7 +196,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.bedVase) placeholders.bedVase.visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/wooden_bowl_01/wooden_bowl_01.gltf', {
+    loadPlacedGltf(loader, './public/models/wooden_bowl_01/wooden_bowl_01.gltf', {
       x: 0.0, y: 1.108, z: -1.78, // on marble Living/Kitchen divider countertop!
       targetWidth: 0.28,
     }).then((m) => { if (m) realGroup.add(m); }),
@@ -209,7 +209,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
       [-7.2, 0.02, -2.0, 0.64, 0.9],
       [-7.1, 0.02, -4.4, 0.54, 3.6],
     ].map(([fx, fy, fz, fh, ry]) =>
-      loadPlacedGltf(loader, '/models/fern_02/fern_02.gltf', {
+      loadPlacedGltf(loader, './public/models/fern_02/fern_02.gltf', {
         x: fx, y: fy, z: fz,
         targetHeight: fh,
         rotY: ry,
@@ -217,7 +217,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
     ),
 
     // 7C. PHASE 2: Real Photo-Scanned Kitchen Appliances, Cookware, Fruit, Bedroom & Decor!
-    loadPlacedGltf(loader, '/models/brass_pot_01/brass_pot_01.gltf', {
+    loadPlacedGltf(loader, './public/models/brass_pot_01/brass_pot_01.gltf', {
       x: 5.92, y: 0.96, z: -1.8, // right on induction burner under rising steam wisps!
       targetHeight: 0.17,
     }).then((m) => {
@@ -226,7 +226,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.pot) placeholders.pot.visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/brass_pan_01/brass_pan_01.gltf', {
+    loadPlacedGltf(loader, './public/models/brass_pan_01/brass_pan_01.gltf', {
       x: 6.1, y: 0.96, z: -1.44, // second induction burner!
       targetWidth: 0.28,
       rotY: Math.PI * 0.48,
@@ -236,7 +236,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.pan) placeholders.pan.visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/vintage_electric_kettle/vintage_electric_kettle.gltf', {
+    loadPlacedGltf(loader, './public/models/vintage_electric_kettle/vintage_electric_kettle.gltf', {
       x: 6.0, y: 0.946, z: -0.82,
       targetHeight: 0.25,
       rotY: -Math.PI * 0.55,
@@ -247,7 +247,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
       }
     }),
     // Real carved wooden fruit bowl + photo-scanned apples & lemons on Kitchen waterfall island!
-    loadPlacedGltf(loader, '/models/wooden_bowl_02/wooden_bowl_02.gltf', {
+    loadPlacedGltf(loader, './public/models/wooden_bowl_02/wooden_bowl_02.gltf', {
       x: 3.4, y: 0.92, z: -1.63,
       targetWidth: 0.34,
     }).then((m) => {
@@ -256,49 +256,49 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
         if (placeholders.fruitBowl) placeholders.fruitBowl.visible = false;
       }
     }),
-    loadPlacedGltf(loader, '/models/food_apple_01/food_apple_01.gltf', {
+    loadPlacedGltf(loader, './public/models/food_apple_01/food_apple_01.gltf', {
       x: 3.35, y: 0.955, z: -1.61,
       targetWidth: 0.085,
     }).then((m) => { if (m) realGroup.add(m); }),
-    loadPlacedGltf(loader, '/models/food_apple_01/food_apple_01.gltf', {
+    loadPlacedGltf(loader, './public/models/food_apple_01/food_apple_01.gltf', {
       x: 3.45, y: 0.955, z: -1.66,
       targetWidth: 0.08,
       rotY: 1.8,
     }).then((m) => { if (m) realGroup.add(m); }),
-    loadPlacedGltf(loader, '/models/lemon/lemon.gltf', {
+    loadPlacedGltf(loader, './public/models/lemon/lemon.gltf', {
       x: 3.39, y: 0.955, z: -1.7,
       targetWidth: 0.075,
       rotY: 0.9,
     }).then((m) => { if (m) realGroup.add(m); }),
     // Floating kitchen shelf sculpted ceramic vase & entryway vessel
-    loadPlacedGltf(loader, '/models/ceramic_vase_02/ceramic_vase_02.gltf', {
+    loadPlacedGltf(loader, './public/models/ceramic_vase_02/ceramic_vase_02.gltf', {
       x: 6.3, y: 1.644, z: -1.12,
       targetHeight: 0.24,
     }).then((m) => { if (m) realGroup.add(m); }),
-    loadPlacedGltf(loader, '/models/ceramic_pot/ceramic_pot.gltf', {
+    loadPlacedGltf(loader, './public/models/ceramic_pot/ceramic_pot.gltf', {
       x: -5.98, y: 0.0, z: 3.25, // calm sculptural foyer accent beside oak closet!
       targetHeight: 0.42,
     }).then((m) => { if (m) realGroup.add(m); }),
     // Gleaming brass candleholders on marble Living/Kitchen divider countertop
-    loadPlacedGltf(loader, '/models/brass_candleholders/brass_candleholders.gltf', {
+    loadPlacedGltf(loader, './public/models/brass_candleholders/brass_candleholders.gltf', {
       x: 0.02, y: 1.108, z: -0.68,
       targetHeight: 0.24,
     }).then((m) => { if (m) realGroup.add(m); }),
-    // Real bedside alarm clock on Bedroom limewash nightstand
-    loadPlacedGltf(loader, '/models/alarm_clock_01/alarm_clock_01.gltf', {
-      x: -0.1, y: HOUSE.firstFloorY + 0.54, z: 0.3,
+    // Real bedside alarm clock on Bedroom limewash nightstand (actual top = FF + 0.585m, clear of book & vase!)
+    loadPlacedGltf(loader, './public/models/alarm_clock_01/alarm_clock_01.gltf', {
+      x: -0.14, y: HOUSE.firstFloorY + 0.585, z: -0.01,
       targetHeight: 0.11,
       rotY: -Math.PI * 0.45,
     }).then((m) => { if (m) realGroup.add(m); }),
     // Extra real photo-scanned potted greenery inside Upper Gallery landing!
-    loadPlacedGltf(loader, '/models/potted_plant_04/potted_plant_04.gltf', {
+    loadPlacedGltf(loader, './public/models/potted_plant_04/potted_plant_04.gltf', {
       x: 3.15, y: HOUSE.firstFloorY, z: 1.05,
       targetHeight: 0.65,
     }).then((m) => { if (m) realGroup.add(m); }),
 
     // 8. Real Round Wooden Bar Stools at the Kitchen marble island!
     ...[2.52, 3.25, 3.98].map((sx, idx) =>
-      loadPlacedGltf(loader, '/models/bar_chair_round_01/bar_chair_round_01.gltf', {
+      loadPlacedGltf(loader, './public/models/bar_chair_round_01/bar_chair_round_01.gltf', {
         x: sx, y: 0.0, z: -2.2,
         targetHeight: 0.72,
         rotY: Math.PI + (idx - 1) * 0.08,
@@ -320,7 +320,7 @@ export async function loadRealFurniture(scene, placeholders = {}, maxAnisotropy 
 export async function loadCustomModels(scene, placeholders = {}, onAnimatedMixer = null) {
   let list = [];
   try {
-    const res = await fetch('/api/models');
+    const res = await fetch('./api/models');
     if (res.ok) {
       const data = await res.json();
       list = Array.isArray(data.custom) ? data.custom : [];
@@ -338,7 +338,7 @@ export async function loadCustomModels(scene, placeholders = {}, onAnimatedMixer
 
   for (const filename of list) {
     const base = filename.toLowerCase().replace(/\.(glb|gltf)$/, '');
-    const url = `/models/custom/${encodeURIComponent(filename)}`;
+    const url = `./public/models/custom/${encodeURIComponent(filename)}`;
 
     const gltf = await new Promise((resolve) => loader.load(url, resolve, undefined, () => resolve(null)));
     if (!gltf) continue;

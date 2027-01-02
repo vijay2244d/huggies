@@ -283,7 +283,7 @@ export function buildHouse(scene, mats) {
   // Exterior limewash walls — full height up to sealed roofline so NO open sky leaks inside!
   const fullWallH = FC + 0.28;
   house.add(box(0.24, fullWallH, 10.6, mats.limewash, HOUSE.minX - 0.12, fullWallH / 2, 1.0));
-  // East wall split cleanly around the 2.1m × 2.55m black-steel portal into the Museum & Garage Wing (z ∈ [1.8, 3.9])
+  // East wall split cleanly around the 2.1m × 2.55m black-steel portal into the Garage Wing (z ∈ [1.8, 3.9])
   house.add(box(0.24, fullWallH, 6.1, mats.limewash, HOUSE.maxX + 0.12, fullWallH / 2, -1.25)); // z: -4.3 .. 1.8
   house.add(box(0.24, fullWallH, 2.4, mats.limewash, HOUSE.maxX + 0.12, fullWallH / 2, 5.1));   // z: 3.9 .. 6.3
   house.add(box(0.24, fullWallH - 2.55, 2.1, mats.limewash, HOUSE.maxX + 0.12, 2.55 + (fullWallH - 2.55) / 2, 2.85));
@@ -300,18 +300,210 @@ export function buildHouse(scene, mats) {
   house.add(box((HOUSE.maxX + 0.2) - dp.doorMaxX, wallH, 0.24, mats.limewash, (dp.doorMaxX + HOUSE.maxX + 0.2) / 2, wallH / 2, HOUSE.maxZ + 0.12));
   house.add(box(dp.doorMaxX - dp.doorMinX, wallH - doorH, 0.24, mats.limewash, (dp.doorMinX + dp.doorMaxX) / 2, doorH + (wallH - doorH) / 2, HOUSE.maxZ + 0.12));
 
-  // Front Entrance Doorframe (black steel), Pivot Oak Front Door swung warmly open, & Covered Doorstep Porch!
+  // Modern Two-Tone Brass & Bronze 3D Mortise Lever Lock Assembly (exact match to attached photo!)
+  // Reusable for BOTH Entrance Door (+X leaf) and Bedroom Door (+Z leaf via rotation.y = -Math.PI/2)
+  const makeMortiseLeverPlateTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 192;
+    c.height = 640;
+    const ctx = c.getContext('2d');
+    // Dark antique bronze base
+    const bz = ctx.createLinearGradient(0, 0, 192, 640);
+    bz.addColorStop(0, '#7c5d3a');
+    bz.addColorStop(0.35, '#4b3620');
+    bz.addColorStop(0.7, '#382716');
+    bz.addColorStop(1, '#7a5c3b');
+    ctx.fillStyle = bz;
+    ctx.fillRect(0, 0, 192, 640);
+    // Sweeping satin champagne-gold S-curve inlay
+    const sg = ctx.createLinearGradient(0, 0, 192, 540);
+    sg.addColorStop(0, '#cbb07e');
+    sg.addColorStop(0.38, '#f3dfba');
+    sg.addColorStop(0.72, '#d5b37c');
+    sg.addColorStop(1, '#b38e57');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(36, 0);
+    ctx.bezierCurveTo(155, 110, 200, 230, 196, 330);
+    ctx.bezierCurveTo(192, 445, 128, 560, 0, 628);
+    ctx.closePath();
+    ctx.fill();
+    // Subtle 3 horizontal grip grooves below spindle
+    ctx.fillStyle = 'rgba(68, 48, 27, 0.62)';
+    for (let i = 0; i < 3; i++) ctx.fillRect(0, 316 + i * 18, 28, 6);
+    // Dark keyhole silhouette in lower center
+    ctx.fillStyle = '#140f0a';
+    ctx.beginPath();
+    ctx.arc(96, 442, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(86, 450);
+    ctx.lineTo(84, 504);
+    ctx.quadraticCurveTo(96, 512, 108, 504);
+    ctx.lineTo(106, 450);
+    ctx.closePath();
+    ctx.fill();
+    // 4 silver corner Phillips screws
+    for (const [sx, sy] of [[34, 34], [158, 34], [34, 606], [158, 606]]) {
+      ctx.fillStyle = '#d7dde2';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#555c62';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(sx - 5, sy); ctx.lineTo(sx + 5, sy);
+      ctx.moveTo(sx, sy - 5); ctx.lineTo(sx, sy + 5);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  };
+  const mortisePlateTex = makeMortiseLeverPlateTex();
+  const mortisePlateFaceMat = new THREE.MeshStandardMaterial({
+    map: mortisePlateTex,
+    roughness: 0.34,
+    metalness: 0.72,
+  });
+  const satinGoldMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#dfc089'),
+    roughness: 0.28,
+    metalness: 0.84,
+  });
+  const antiqueBronzeMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#5a4027'),
+    roughness: 0.42,
+    metalness: 0.7,
+  });
+  const silverBoltMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#d2d7dc'),
+    roughness: 0.26,
+    metalness: 0.88,
+  });
+  const makeMortiseLeverLock = (doorThick, edgeOffsetX, interactType) => {
+    const grp = new THREE.Group();
+    const leverPivots = [];
+    const hitMeshes = [];
+    // Backplate & animated curved gold lever on BOTH sides (+Z and -Z)
+    for (const side of [1, -1]) {
+      const faceZ = side * (doorThick / 2 + 0.005);
+      const plate = rBox(0.068, 0.26, 0.010, 0.004, antiqueBronzeMat, 0, 0, faceZ, true, true, 1);
+      grp.add(plate);
+      const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.252), mortisePlateFaceMat);
+      facePlane.position.set(0, 0, faceZ + side * 0.0058);
+      if (side < 0) facePlane.rotation.y = Math.PI;
+      grp.add(facePlane);
+      // Curved spindle hub & animated lever pivoting around (0.008, 0.024)
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.019, 0.022, 16), antiqueBronzeMat);
+      hub.rotation.x = Math.PI / 2;
+      hub.position.set(0.008, 0.024, faceZ + side * 0.012);
+      grp.add(hub);
+      const lPivot = new THREE.Group();
+      lPivot.position.set(0.008, 0.024, faceZ + side * 0.024);
+      // Neck + gracefully tapered arched gold lever handle pointing -X
+      const neck = rBox(0.056, 0.022, 0.016, 0.006, satinGoldMat, -0.026, 0.002, 0, true, false, 1);
+      const blade = rBox(0.095, 0.017, 0.012, 0.005, satinGoldMat, -0.088, -0.008, 0, true, false, 1);
+      blade.rotation.z = 0.22; // gentle graceful downward arch toward tip!
+      const tip = rBox(0.032, 0.012, 0.009, 0.004, satinGoldMat, -0.136, -0.021, 0, false, false, 1);
+      tip.rotation.z = 0.36;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.018, 12), satinGoldMat);
+      cap.rotation.x = Math.PI / 2;
+      lPivot.add(neck, blade, tip, cap);
+      grp.add(lPivot);
+      leverPivots.push({ pivot: lPivot, side });
+      // Generous invisible lever hitbox for crisp clicks
+      const hit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.28, 0.10),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hit.position.set(-0.04, 0.01, faceZ + side * 0.03);
+      hit.userData = { interact: interactType };
+      grp.add(hit);
+      hitMeshes.push(hit);
+    }
+    // Brushed silver mortise edge faceplate + retracting upper latch bolt & lower deadbolt
+    const edgePlate = rBox(0.008, 0.20, 0.022, 0.002, silverBoltMat, edgeOffsetX, 0.0, 0, false, false, 1);
+    const latchBolt = rBox(0.024, 0.026, 0.014, 0.002, silverBoltMat, edgeOffsetX + 0.012, 0.022, 0, false, false, 1);
+    const deadBolt = rBox(0.030, 0.042, 0.014, 0.002, silverBoltMat, edgeOffsetX + 0.015, -0.048, 0, false, false, 1);
+    grp.add(edgePlate, latchBolt, deadBolt);
+    let leverPress = 0; // 0 = rest, 1 = fully pressed downward
+    let leverHold = 0;
+    function triggerPress() { leverHold = 0.34; }
+    function updateLock(dt, isOpen) {
+      if (leverHold > 0) leverHold = Math.max(0, leverHold - dt);
+      const targetPress = leverHold > 0 ? 1 : 0;
+      leverPress += (targetPress - leverPress) * Math.min(1, dt * 18);
+      const angle = leverPress * 0.58; // ~33° downward press!
+      for (const lp of leverPivots) {
+        lp.pivot.rotation.z = angle; // rotates left-pointing handle downward cleanly on both faces!
+      }
+      const retract = Math.max(leverPress, isOpen ? 0.85 : 0);
+      latchBolt.position.x = edgeOffsetX + 0.012 - retract * 0.019;
+      deadBolt.position.x = edgeOffsetX + 0.015 - retract * 0.025;
+    }
+    return { group: grp, hitMeshes, triggerPress, updateLock };
+  };
+
+  // Interactive Hinged White Oak Front Entrance Door (modeled like Bedroom Door + real 3D Mortise Lever Lock!)
+  const fDoorW = dp.doorMaxX - dp.doorMinX;
+  const fDoorLeafW = fDoorW - 0.08;
   house.add(rBox(0.08, doorH, 0.28, 0.008, mats.blackSteel, dp.doorMinX, doorH / 2, HOUSE.maxZ + 0.12, true, true, 1));
   house.add(rBox(0.08, doorH, 0.28, 0.008, mats.blackSteel, dp.doorMaxX, doorH / 2, HOUSE.maxZ + 0.12, true, true, 1));
-  house.add(rBox(dp.doorMaxX - dp.doorMinX + 0.08, 0.08, 0.28, 0.008, mats.blackSteel, (dp.doorMinX + dp.doorMaxX) / 2, doorH - 0.04, HOUSE.maxZ + 0.12, true, true, 1));
-  // Open pivot white oak front door swung fully wide inward so POV glides right through!
-  const pivotDoor = new THREE.Group();
-  pivotDoor.position.set(dp.doorMinX + 0.08, 0, HOUSE.maxZ + 0.02);
-  pivotDoor.rotation.y = -Math.PI * 0.49; // wide open ~88° inward against side reveal!
-  pivotDoor.add(rBox(1.18, doorH - 0.08, 0.068, 0.012, mats.oakWood, 0.59, (doorH - 0.08) / 2, 0, true, true, 2));
-  pivotDoor.add(rBox(0.024, 1.05, 0.04, 0.008, mats.brushedBronze, 1.02, 1.15, 0.055, false, false, 1));
-  pivotDoor.add(rBox(0.024, 1.05, 0.04, 0.008, mats.brushedBronze, 1.02, 1.15, -0.055, false, false, 1));
-  house.add(pivotDoor);
+  house.add(rBox(fDoorW + 0.08, 0.08, 0.28, 0.008, mats.blackSteel, (dp.doorMinX + dp.doorMaxX) / 2, doorH - 0.04, HOUSE.maxZ + 0.12, true, true, 1));
+  const frontDoorPivot = new THREE.Group();
+  frontDoorPivot.position.set(dp.doorMinX + 0.04, 0, HOUSE.maxZ + 0.02);
+  const fDoorPanel = rBox(fDoorLeafW, doorH - 0.08, 0.068, 0.012, mats.oakWood, fDoorLeafW / 2, (doorH - 0.08) / 2, 0, true, true, 2);
+  fDoorPanel.userData = { interact: 'frontDoor' };
+  frontDoorPivot.add(fDoorPanel);
+  // Subtle recessed architectural trim panels on BOTH faces of the oak entrance door
+  for (const pz of [0.036, -0.036]) {
+    frontDoorPivot.add(rBox(fDoorLeafW - 0.34, doorH - 0.48, 0.008, 0.003, mats.oakWoodDark, fDoorLeafW / 2 - 0.06, (doorH - 0.08) / 2, pz, false, true, 1));
+  }
+  const frontLock = makeMortiseLeverLock(0.068, 0.082, 'frontDoor');
+  frontLock.group.position.set(fDoorLeafW - 0.082, 1.04, 0);
+  frontDoorPivot.add(frontLock.group);
+  house.add(frontDoorPivot);
+  let frontDoorOpen = false;
+  let frontDoorAngle = 0; // starts closed so user sees & operates the modern 3D mortise lever lock!
+  let frontDoorVel = 0;
+  let frontDoorTimer = 0;
+  function toggleFrontDoor() {
+    frontLock.triggerPress();
+    if (!frontDoorOpen) {
+      frontDoorTimer = 0.14; // brief authentic lever-press + bolt-retract beat before door swings!
+    } else {
+      frontDoorOpen = false;
+      frontDoorVel -= 1.4;
+      if (onDoorLatch) onDoorLatch(false);
+    }
+    return !frontDoorOpen;
+  }
+  function updateFrontDoor(dt) {
+    if (frontDoorTimer > 0) {
+      frontDoorTimer -= dt;
+      if (frontDoorTimer <= 0) {
+        frontDoorOpen = true;
+        frontDoorVel += 1.5;
+        if (onDoorLatch) onDoorLatch(true);
+      }
+    }
+    const target = frontDoorOpen ? Math.PI * 0.48 : 0; // swings warmly inward (-Z) into the entry foyer!
+    const acc = (target - frontDoorAngle) * 18.0 - frontDoorVel * 6.2;
+    frontDoorVel += acc * dt;
+    frontDoorAngle += frontDoorVel * dt;
+    if (frontDoorAngle < 0) {
+      frontDoorAngle = 0;
+      frontDoorVel *= -0.18;
+    } else if (frontDoorAngle > Math.PI * 0.51) {
+      frontDoorAngle = Math.PI * 0.51;
+      frontDoorVel *= -0.15;
+    }
+    frontDoorPivot.rotation.y = frontDoorAngle;
+    frontLock.updateLock(dt, frontDoorOpen);
+  }
 
   // Exterior Front Doorstep Porch (travertine deck, walkway, welcome mat, oak soffit canopy, sconces, planters)
   const porchDeck = rBox(4.2, 0.14, 3.0, 0.02, mats.patio, -4.15, -0.13, HOUSE.maxZ + 1.65, false, true, 1);
@@ -894,8 +1086,8 @@ export function buildHouse(scene, mats) {
     house.add(box(0.012, 1.12, 0.008, mats.ceramicDark, cabX - 0.292, GC - 0.575, dz, false, false));
   }
   house.add(box(0.06, 1.1, 2.8, mats.marble, 6.42, 1.48, -1.25, false, true));
-  house.add(rBox(0.28, 0.045, 2.8, 0.008, mats.oakWood, 6.32, 1.62, -1.25, true, true, 1));
-  house.add(box(0.04, 0.022, 2.7, mats.ledWarm, 6.26, 1.59, -1.25, false, false));
+  // Subtle under-shelf warm LED strip glowing down onto the counter & backsplash
+  house.add(box(0.04, 0.022, 2.6, mats.ledWarm, 6.26, 1.98, -1.25, false, false));
 
   // ---- KITCHEN APPLIANCES & UTILITIES (Cooktop, Pot, Wall Oven, Espresso, Kettle, Toaster, Shelf Styling, Fruit Bowl) ----
   // 1. Sleek black-glass induction cooktop with subtle burner rings & cookware
@@ -993,25 +1185,154 @@ export function buildHouse(scene, mats) {
   toasterGroup.add(box(0.18, 0.012, 0.02, mats.blackSteel, cabX - 0.12, 1.128, -2.35, false, false));
   house.add(toasterGroup);
 
-  // 5. Open floating oak shelf styling: stacked ceramic plates, spice/oil bottles, wooden utensil crock
-  for (let p = 0; p < 4; p++) {
-    const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.018, 22), mats.linenCream);
-    pl.position.set(6.3, 1.655 + p * 0.02, -2.18);
-    house.add(pl);
+  // 5. Architectural Two-Tier Open Oak & Black-Steel Kitchen Utility Shelf + Utilities + A5 Portrait Frame!
+  const kShelfGroup = new THREE.Group();
+  const kLowY = 1.40;  // clears espresso machine (0.34m -> max y=1.29) & kettle (max y=1.16) cleanly!
+  const kUpY = 1.73;   // clears range hood & gives generous open display height
+  // Lower utility shelf (z ∈ [-1.28, 0.08], depth 0.30m — plenty of room for utilities + A5 frame in front!)
+  kShelfGroup.add(rBox(0.30, 0.036, 1.36, 0.006, mats.oakWood, 6.26, kLowY - 0.018, -0.60, true, true, 1));
+  // Upper full-width utility shelf (z ∈ [-2.59, 0.09], depth 0.26m)
+  kShelfGroup.add(rBox(0.26, 0.036, 2.68, 0.006, mats.oakWood, 6.28, kUpY - 0.018, -1.25, true, true, 1));
+  // Slim matte black-steel side mounting brackets & subtle bronze back guard rail
+  for (const bz of [-2.48, -1.24, -0.60, 0.00]) {
+    const h = bz >= -1.24 ? 0.64 : 0.32;
+    const cy = bz >= -1.24 ? 1.64 : 1.82;
+    kShelfGroup.add(rBox(0.024, h, 0.022, 0.003, mats.blackSteel, 6.38, cy, bz, false, true, 1));
   }
-  for (const [oz, oh, oc] of [[-1.65, 0.22, mats.ceramicDark], [-1.52, 0.17, mats.brushedBronze], [-1.42, 0.19, mats.ceramic]]) {
-    const btl = makeVessel(0.032, 0.038, 0.016, oh, oc);
-    btl.position.set(6.31, 1.644, oz);
-    house.add(btl);
+  for (const bz of [-1.24, 0.00]) {
+    kShelfGroup.add(rBox(0.27, 0.018, 0.018, 0.002, mats.blackSteel, 6.26, kLowY - 0.045, bz, false, false, 1));
   }
-  const crock = makeVessel(0.058, 0.064, 0.062, 0.15, mats.ceramic);
-  crock.position.set(6.3, 1.644, -0.78);
-  house.add(crock);
+  kShelfGroup.add(rBox(0.012, 0.012, 1.32, 0.002, mats.brushedBronze, 6.13, kLowY + 0.055, -0.60, false, false, 1));
+  // Clear glass storage canister material
+  const canisterGlassMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#eef4f2'),
+    roughness: 0.12,
+    metalness: 0.0,
+    transmission: 0.0,
+    transparent: true,
+    opacity: 0.42,
+  });
+  // Lower shelf BACK row — Kitchen Utilities (z ∈ [-1.22, 0.02], x ≈ 6.32..6.35)
+  // a) 3 glass & oak-lid canisters (coffee, sugar, tea)
+  for (const [cz, ch, fillCol] of [[-1.08, 0.17, 0x4b3120], [-0.94, 0.145, 0xf2ece0], [-0.80, 0.125, 0x5c6848]]) {
+    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, ch, 18), canisterGlassMat);
+    jar.position.set(6.33, kLowY + ch / 2, cz);
+    kShelfGroup.add(jar);
+    const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.039, ch * 0.68, 14),
+      new THREE.MeshStandardMaterial({ color: fillCol, roughness: 0.85 }));
+    fill.position.set(6.33, kLowY + (ch * 0.68) / 2 + 0.005, cz);
+    kShelfGroup.add(fill);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.018, 18), mats.oakWood);
+    lid.position.set(6.33, kLowY + ch + 0.008, cz);
+    kShelfGroup.add(lid);
+  }
+  // b) Ceramic bowls stack behind center
+  for (let b = 0; b < 4; b++) {
+    const bowl = makeVessel(0.046, 0.072, 0.074, 0.036, mats.linenCream);
+    bowl.position.set(6.32, kLowY + b * 0.024, -0.60);
+    kShelfGroup.add(bowl);
+  }
+  // c) 3 oil / vinegar / spice bottles
+  for (const [oz, oh, oc] of [[-0.42, 0.21, mats.ceramicDark], [-0.32, 0.17, mats.brushedBronze], [-0.23, 0.185, mats.ceramic]]) {
+    const btl = makeVessel(0.030, 0.035, 0.014, oh, oc);
+    btl.position.set(6.33, kLowY, oz);
+    kShelfGroup.add(btl);
+  }
+  // d) Utensil crock with wooden spoons
+  const crock = makeVessel(0.054, 0.060, 0.058, 0.145, mats.ceramic);
+  crock.position.set(6.32, kLowY, -0.06);
+  kShelfGroup.add(crock);
   for (let s = 0; s < 3; s++) {
-    const spoon = rBox(0.014, 0.22, 0.012, 0.004, mats.oakWood, 6.3 + (s - 1) * 0.022, 1.79, -0.78 + (s - 1) * 0.02, false, false, 1);
+    const spoon = rBox(0.012, 0.21, 0.011, 0.003, mats.oakWood, 6.32 + (s - 1) * 0.016, kLowY + 0.145, -0.06 + (s - 1) * 0.018, false, false, 1);
     spoon.rotation.z = (s - 1) * 0.18;
-    house.add(spoon);
+    kShelfGroup.add(spoon);
   }
+  // Upper shelf utilities: stacked dinner plates, espresso mugs, canisters & ceramic pitcher
+  for (let p = 0; p < 5; p++) {
+    const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.095, 0.016, 22), mats.linenCream);
+    pl.position.set(6.30, kUpY + 0.008 + p * 0.018, -2.22);
+    kShelfGroup.add(pl);
+  }
+  for (const [oz, oh, oc] of [[-1.68, 0.20, mats.ceramicDark], [-1.54, 0.16, mats.brushedBronze], [-1.42, 0.18, mats.ceramic]]) {
+    const btl = makeVessel(0.030, 0.036, 0.015, oh, oc);
+    btl.position.set(6.31, kUpY, oz);
+    kShelfGroup.add(btl);
+  }
+  for (let m = 0; m < 3; m++) {
+    const mug = makeVessel(0.032, 0.036, 0.038, 0.088, m === 1 ? mats.ceramicDark : mats.linenCream);
+    mug.position.set(6.29, kUpY, -0.96 + m * 0.11);
+    kShelfGroup.add(mug);
+  }
+  const kPitcher = makeVessel(0.056, 0.072, 0.044, 0.20, mats.ceramic);
+  kPitcher.position.set(6.30, kUpY, -0.34);
+  kShelfGroup.add(kPitcher);
+  const kHerbPot = makeVessel(0.045, 0.055, 0.058, 0.095, mats.brushedBronze);
+  kHerbPot.position.set(6.29, kUpY, -0.08);
+  kShelfGroup.add(kHerbPot);
+  for (let i = 0; i < 3; i++) {
+    const hSpr = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.18), mats.oliveSprig);
+    hSpr.position.set(6.29, kUpY + 0.145, -0.08);
+    hSpr.rotation.set(0, i * 1.1, (i - 1) * 0.25);
+    kShelfGroup.add(hSpr);
+  }
+
+  // Reusable True A5-Size Solid Oak Standing Frame (ISO A5 opening: 0.148m × 0.210m, zero crop!)
+  const makeA5OakFrame = (imgUrl, addWash = true, washOpacity = 0.14) => {
+    const a5W = 0.148;
+    const a5H = 0.210;
+    const a5Border = 0.014;
+    const a5Depth = 0.020;
+    const a5OuterW = a5W + a5Border * 2; // 0.176m
+    const a5OuterH = a5H + a5Border * 2; // 0.238m
+    const grp = new THREE.Group();
+    const tilt = new THREE.Group();
+    tilt.position.set(0, a5OuterH / 2, 0);
+    tilt.rotation.x = -0.11; // leans gracefully backward on its wooden easel stand
+    tilt.add(rBox(a5OuterW, a5Border, a5Depth, 0.003, mats.oakWood, 0, a5H / 2 + a5Border / 2, 0, true, true, 1));
+    tilt.add(rBox(a5OuterW, a5Border, a5Depth, 0.003, mats.oakWood, 0, -(a5H / 2 + a5Border / 2), 0, true, true, 1));
+    tilt.add(rBox(a5Border, a5H, a5Depth, 0.003, mats.oakWood, -(a5W / 2 + a5Border / 2), 0, 0, true, true, 1));
+    tilt.add(rBox(a5Border, a5H, a5Depth, 0.003, mats.oakWood, a5W / 2 + a5Border / 2, 0, 0, true, true, 1));
+    // Cream archival backing mat inside A5 opening
+    tilt.add(rBox(a5W, a5H, 0.008, 0.001, mats.linenCream, 0, 0, -0.003, false, false, 1));
+    const photoMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#f2ece2'),
+      roughness: 0.42,
+      metalness: 0.0,
+    });
+    const photo = new THREE.Mesh(new THREE.PlaneGeometry(a5H * 0.7, a5H - 0.004), photoMat);
+    photo.position.set(0, 0, 0.0025);
+    tilt.add(photo);
+    const stand = rBox(0.055, 0.14, 0.008, 0.002, mats.oakWoodDark, 0, -0.045, -0.036, false, false, 1);
+    stand.rotation.x = 0.42;
+    tilt.add(stand);
+    grp.add(tilt);
+    new THREE.TextureLoader().load(imgUrl, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      if (tex.image && tex.image.width && tex.image.height) {
+        const r = tex.image.width / tex.image.height;
+        const ar = a5W / a5H;
+        const fw = r > ar ? a5W - 0.004 : (a5H - 0.004) * r;
+        const fh = r > ar ? (a5W - 0.004) / r : a5H - 0.004;
+        photo.geometry.dispose();
+        photo.geometry = new THREE.PlaneGeometry(fw, fh);
+      }
+      photoMat.map = tex;
+      photoMat.needsUpdate = true;
+    });
+    let wash = null;
+    if (addWash) {
+      wash = addPictureLightWash(tilt, a5W, a5H, a5H / 2 + 0.015, 0.014, washOpacity);
+    }
+    return { group: grp, wash };
+  };
+
+  // True A5-Size Solid Oak Portrait Frame (kitchen.jpg) — stands IN FRONT of utilities!
+  const kitchenA5 = makeA5OakFrame('./public/assets/kitchen/kitchen_portrait.jpg', true, 0.14);
+  kitchenA5.group.position.set(6.175, kLowY + 0.002, -0.58);
+  kitchenA5.group.rotation.y = -Math.PI / 2; // local +Z faces -X (into Kitchen & Living Room!)
+  kShelfGroup.add(kitchenA5.group);
+  house.add(kShelfGroup);
 
   // 6. Kitchen Waterfall Island Styling: Oak Cutting Board + Chef Knife + Fruit Bowl with fresh citrus!
   island.add(rBox(0.42, 0.024, 0.3, 0.008, mats.oakWood, -0.82, 0.932, 0.12, true, true, 1));
@@ -1062,8 +1383,13 @@ export function buildHouse(scene, mats) {
   for (let z = -1.62; z <= 1.62; z += 0.1) {
     div.add(rBox(0.025, 0.9, 0.042, 0.006, mats.oakWood, -0.248, 0.56, z, true, true, 1));
   }
-  // Thick honed Taj Mahal quartzite marble pass-through countertop (slight overhang both sides)
+  // Thick honed Taj Mahal quartzite marble pass-through countertop (actual top = 1.074 + 0.034 + 0.018 = 1.126m!)
   div.add(rBox(0.68, 0.068, 3.64, 0.018, mats.marble, 0, 1.074, 0, true, true, 2));
+  // Matching A5 Oak Portrait Frame (counter top.jpg) standing on the Living/Kitchen countertop!
+  const counterA5 = makeA5OakFrame('./public/assets/kitchen/counter_top_portrait.jpg', true, 0.12);
+  counterA5.group.position.set(0.04, 1.126, 0.02); // center open space between tray & candle
+  counterA5.group.rotation.y = -Math.PI / 2; // faces West (-X) into Living Room & entry foyer!
+  div.add(counterA5.group);
   // Styling vignette: warm ceramic tray, two coffee cups & glowing brass candle
   div.add(rBox(0.32, 0.02, 0.48, 0.008, mats.oakWoodDark, 0.0, 1.118, 0.45, true, true, 1));
   const cup1 = makeVessel(0.032, 0.042, 0.038, 0.085, mats.ceramic);
@@ -1221,8 +1547,10 @@ export function buildHouse(scene, mats) {
   house.add(bedPitchShell);
   bedBlackoutMeshes.push(bedPitchShell);
 
-  // Dedicated bedroom-only LED strip material & picture-light wash tracker (turns fully OFF when pitch-black!)
+  // Dedicated bedroom-only LED strip material & picture-light wash tracker (neutral soft-white, turns OFF when pitch-black!)
   const bedLedWarmMat = mats.ledWarm.clone();
+  bedLedWarmMat.color.set('#fff9f2');
+  bedLedWarmMat.emissive.set('#fff3e4');
   const bedWashMeshes = [];
 
   // Glow-in-the-dark RADIUM STARS & CRESCENT MOON ceiling stickers (2048x2048 crisp phosphor texture!)
@@ -1469,23 +1797,37 @@ export function buildHouse(scene, mats) {
   const bDoorPanel = rBox(0.058, bDoorH - 0.04, bDoorW - 0.04, 0.01, mats.oakWood, 0, (bDoorH - 0.04) / 2, (bDoorW - 0.04) / 2, true, true, 2);
   bDoorPanel.userData = { interact: 'bedroomDoor' };
   bedroomDoorPivot.add(bDoorPanel);
-  // Subtle bronze lever handles on BOTH sides (inside Bedroom & outside Upper Gallery)
-  for (const hx of [-0.055, 0.055]) {
-    bedroomDoorPivot.add(rBox(0.032, 0.025, 0.14, 0.006, mats.brushedBronze, hx, 1.02, bDoorW - 0.19, false, false, 1));
-  }
+  // Modern Two-Tone Brass & Bronze Mortise Lever Lock on BOTH sides of Bedroom Door!
+  const bedroomLock = makeMortiseLeverLock(0.058, 0.082, 'bedroomDoor');
+  bedroomLock.group.rotation.y = -Math.PI / 2;
+  bedroomLock.group.position.set(0, 1.02, bDoorW - 0.122);
+  bedroomDoorPivot.add(bedroomLock.group);
   house.add(bedroomDoorPivot);
   let bedroomDoorOpen = false;
   let bedroomDoorAngle = 0; // starts closed so user sees a real bedroom door and can click/press E to open!
   let bedroomDoorVel = 0;   // spring-damper angular velocity (rad/s)
+  let bedroomDoorTimer = 0;
   let onDoorLatch = null;   // subtle latch click / soft close callback
   function toggleBedroomDoor() {
-    bedroomDoorOpen = !bedroomDoorOpen;
-    // Give door a real physical push impulse
-    bedroomDoorVel += bedroomDoorOpen ? -1.4 : 1.4;
-    if (onDoorLatch) onDoorLatch(bedroomDoorOpen);
-    return bedroomDoorOpen;
+    bedroomLock.triggerPress();
+    if (!bedroomDoorOpen) {
+      bedroomDoorTimer = 0.14;
+    } else {
+      bedroomDoorOpen = false;
+      bedroomDoorVel += 1.4;
+      if (onDoorLatch) onDoorLatch(false);
+    }
+    return !bedroomDoorOpen;
   }
   function updateBedroomDoor(dt) {
+    if (bedroomDoorTimer > 0) {
+      bedroomDoorTimer -= dt;
+      if (bedroomDoorTimer <= 0) {
+        bedroomDoorOpen = true;
+        bedroomDoorVel -= 1.4;
+        if (onDoorLatch) onDoorLatch(true);
+      }
+    }
     const target = bedroomDoorOpen ? -Math.PI * 0.46 : 0; // swings warmly inward into Bedroom
     const stiffness = 18.0;
     const damping = 6.2;
@@ -1501,6 +1843,7 @@ export function buildHouse(scene, mats) {
       bedroomDoorVel *= -0.15;
     }
     bedroomDoorPivot.rotation.y = bedroomDoorAngle;
+    bedroomLock.updateLock(dt, bedroomDoorOpen);
   }
 
   // Floor-to-ceiling fluted oak wardrobe
@@ -1561,17 +1904,123 @@ export function buildHouse(scene, mats) {
   bedGroup.add(frontPil);
   house.add(bedGroup);
 
-  // Sculpted limewash bedside table + smooth ceramic vase + dried olive stems
+  // Sculpted limewash bedside table (rBox h=0.54 + 2*bevel 0.045 -> actual top surface is FF + 0.585m!)
   addContactShadow(house, -0.04, FF + 0.029, 0.15, 0.72, 0.72, 0.52);
   house.add(rBox(0.48, 0.54, 0.52, 0.045, mats.limewash, -0.04, FF + 0.27, 0.15, true, true, 3));
-  const bedVase = makeVessel(0.075, 0.095, 0.042, 0.18, mats.ceramic);
-  bedVase.position.set(-0.04, FF + 0.54, 0.15);
+  const bedVase = makeVessel(0.070, 0.088, 0.038, 0.175, mats.ceramic);
+  bedVase.position.set(0.08, FF + 0.585, 0.03);
   house.add(bedVase);
   for (let i = 0; i < 3; i++) {
-    const spr = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.32), mats.oliveSprig);
-    spr.position.set(-0.04, FF + 0.8, 0.15);
+    const spr = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.30), mats.oliveSprig);
+    spr.position.set(0.08, FF + 0.835, 0.03);
     spr.rotation.set(0, i * 1.1, (i - 1) * 0.24);
     house.add(spr);
+  }
+
+  // Interactive Clothbound Hardcover Book beside the cot (click -> opens & reveals Tamil love line!)
+  const makeBedBookCoverTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 680;
+    const ctx = c.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, 512, 680);
+    bg.addColorStop(0, '#5a282c');
+    bg.addColorStop(0.55, '#471e22');
+    bg.addColorStop(1, '#311316');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 680);
+    ctx.strokeStyle = 'rgba(232, 200, 138, 0.78)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(30, 30, 452, 620);
+    ctx.strokeStyle = 'rgba(232, 200, 138, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(46, 46, 420, 588);
+    ctx.fillStyle = '#f2d49a';
+    ctx.textAlign = 'center';
+    ctx.font = 'italic 54px Georgia, serif';
+    ctx.fillText('For You', 256, 290);
+    ctx.fillStyle = 'rgba(242, 212, 154, 0.85)';
+    ctx.font = '600 28px "Nirmala UI", sans-serif';
+    ctx.fillText('♥', 256, 355);
+    ctx.font = '400 22px Georgia, serif';
+    ctx.fillText('Click to read', 256, 428);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  };
+  const makeBedBookPageTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 680;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f8f2e6';
+    ctx.fillRect(0, 0, 512, 680);
+    ctx.strokeStyle = 'rgba(182, 146, 92, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(32, 32, 448, 616);
+    ctx.fillStyle = '#3b241d';
+    ctx.textAlign = 'center';
+    ctx.font = '600 38px "Nirmala UI", "Latha", sans-serif';
+    ctx.fillText('நான் தினமும்', 256, 296);
+    ctx.fillText('படிக்கின்ற', 256, 362);
+    ctx.fillText('புத்தகம் நீ', 256, 428);
+    ctx.fillStyle = '#b4874e';
+    ctx.font = '400 26px Georgia, serif';
+    ctx.fillText('♥', 256, 498);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  };
+  const bedBookGroup = new THREE.Group();
+  bedBookGroup.position.set(-0.07, FF + 0.585, 0.22); // flush on actual nightstand top (FF + 0.585m)!
+  bedBookGroup.rotation.y = -0.25; // angled warmly toward bedroom doorway & cot
+  const bkW = 0.19;
+  const bkD = 0.24;
+  const bkH = 0.032;
+  const bkCoverMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#4b2024'), roughness: 0.72, metalness: 0.05 });
+  const bkCoverTopMat = new THREE.MeshStandardMaterial({ map: makeBedBookCoverTex(), roughness: 0.65, metalness: 0.08 });
+  const bkPageMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#f7f0e2'), roughness: 0.9 });
+  const bkRightPageMat = new THREE.MeshStandardMaterial({ map: makeBedBookPageTex(), roughness: 0.88 });
+  // Back hard cover + cream inner page block + Tamil text page
+  bedBookGroup.add(rBox(bkW, 0.006, bkD, 0.002, bkCoverMat, 0, 0.003, 0, true, true, 1));
+  bedBookGroup.add(rBox(bkW - 0.012, bkH - 0.006, bkD - 0.014, 0.002, bkPageMat, 0.004, 0.006 + (bkH - 0.006) / 2, 0, true, true, 1));
+  const bkTextPage = new THREE.Mesh(new THREE.PlaneGeometry(bkW - 0.018, bkD - 0.020), bkRightPageMat);
+  bkTextPage.rotation.x = -Math.PI / 2;
+  bkTextPage.position.set(0.004, bkH + 0.001, 0);
+  bedBookGroup.add(bkTextPage);
+  // Subtle gold satin bookmark ribbon peeking out bottom edge
+  const bkRibbon = rBox(0.014, 0.003, 0.045, 0.001, mats.brushedBronze, 0.03, 0.007, bkD / 2 + 0.016, false, false, 1);
+  bedBookGroup.add(bkRibbon);
+  // Hinged front cover pivoted on left spine (-bkW/2)
+  const bedBookCoverPivot = new THREE.Group();
+  bedBookCoverPivot.position.set(-bkW / 2, bkH + 0.002, 0);
+  const frontCover = rBox(bkW, 0.006, bkD, 0.002, bkCoverMat, bkW / 2, 0.003, 0, true, true, 1);
+  const frontCoverArt = new THREE.Mesh(new THREE.PlaneGeometry(bkW - 0.008, bkD - 0.008), bkCoverTopMat);
+  frontCoverArt.rotation.x = -Math.PI / 2;
+  frontCoverArt.position.set(bkW / 2, 0.0065, 0);
+  bedBookCoverPivot.add(frontCover, frontCoverArt);
+  bedBookGroup.add(bedBookCoverPivot);
+  // Generous clickable raycast hitbox
+  const bedBookHit = new THREE.Mesh(
+    new THREE.BoxGeometry(bkW + 0.08, 0.14, bkD + 0.08),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  bedBookHit.position.set(0, 0.05, 0);
+  bedBookHit.userData = { interact: 'bedBook' };
+  bedBookGroup.add(bedBookHit);
+  house.add(bedBookGroup);
+
+  let bedBookOpen = false;
+  let bedBookAngle = 0;
+  function setBedBookOpen(open) {
+    bedBookOpen = !!open;
+  }
+  function updateBedBook(dt) {
+    const target = bedBookOpen ? 2.55 : 0; // flips wide open around spine when clicked!
+    bedBookAngle += (target - bedBookAngle) * Math.min(1, dt * 8);
+    bedBookCoverPivot.rotation.z = bedBookAngle;
   }
 
   // Twin delicate ceramic bedside pendant lamps + Romantic multi-layer Bedroom Lighting Rig!
@@ -1589,7 +2038,7 @@ export function buildHouse(scene, mats) {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 12), mats.paperLamp);
     bulb.position.set(-0.18, FC - 1.59, pz);
     house.add(bulb);
-    const bLight = new THREE.PointLight(0xffbd75, 0.75, 6.0, 1.8);
+    const bLight = new THREE.PointLight(0xfff1e2, 0.75, 6.0, 1.8);
     bLight.position.set(-0.22, FC - 1.68, pz);
     house.add(bLight);
     const entry = { light: bLight, baseDay: 0.18, baseNight: 3.1 };
@@ -1599,7 +2048,7 @@ export function buildHouse(scene, mats) {
 
   // Indirect warm LED cove light tucked behind the full-width oak headboard!
   house.add(box(0.025, 0.018, 4.28, bedLedWarmMat, 0.25, FF + 1.18, -1.15, false, false));
-  const coveLight = new THREE.PointLight(0xffb563, 1.0, 6.5, 1.7);
+  const coveLight = new THREE.PointLight(0xfff0e0, 0.95, 6.5, 1.7);
   coveLight.position.set(-0.1, FF + 1.55, -1.15);
   house.add(coveLight);
   const coveEntry = { light: coveLight, baseDay: 0.22, baseNight: 2.8 };
@@ -1610,9 +2059,9 @@ export function buildHouse(scene, mats) {
   const fairyWireMat = new THREE.MeshStandardMaterial({ color: 0x3b2d22, roughness: 0.7, metalness: 0.35 });
   const fairySocketMat = new THREE.MeshStandardMaterial({ color: 0x6b4e34, roughness: 0.45, metalness: 0.7 });
   const fairyBulbMat = new THREE.MeshStandardMaterial({
-    color: 0xfff0cc,
-    emissive: 0xffc870,
-    emissiveIntensity: 3.4,
+    color: 0xfffaf2,
+    emissive: 0xfff1de,
+    emissiveIntensity: 3.0,
     roughness: 0.18,
   });
   const bulbGeo = new THREE.SphereGeometry(0.022, 10, 8);
@@ -1667,7 +2116,7 @@ export function buildHouse(scene, mats) {
 
   // Two soft wide warm fairy-glow point lights illuminating the upper cot, pillows & sleeping couple!
   for (const fz of [-2.15, -0.15]) {
-    const fLight = new THREE.PointLight(0xffcb78, 0.85, 5.2, 1.8);
+    const fLight = new THREE.PointLight(0xfff2e4, 0.78, 5.2, 1.8);
     fLight.position.set(-0.26, FF + 1.95, fz);
     house.add(fLight);
     const fEntry = { light: fLight, baseDay: 0.35, baseNight: 2.35 };
@@ -1689,9 +2138,9 @@ export function buildHouse(scene, mats) {
     [postMaxX, postMaxZ],
   ];
   const globeBulbMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3d4,
-    emissive: 0xffc66b,
-    emissiveIntensity: 3.1,
+    color: 0xfffcf6,
+    emissive: 0xfff3e2,
+    emissiveIntensity: 2.8,
     roughness: 0.16,
   });
   for (const [px, pz] of postCorners) {
@@ -1738,7 +2187,7 @@ export function buildHouse(scene, mats) {
   ], 9);
 
   // Soft warm canopy ambient glow over the sleeping couple & pillows
-  const canopyGlow = new THREE.PointLight(0xffca7a, 0.9, 5.5, 1.7);
+  const canopyGlow = new THREE.PointLight(0xfff3e5, 0.85, 5.5, 1.7);
   canopyGlow.position.set((postMinX + postMaxX) / 2, railY - 0.25, (postMinZ + postMaxZ) / 2);
   house.add(canopyGlow);
   const cpEntry = { light: canopyGlow, baseDay: 0.32, baseNight: 2.65 };
@@ -1747,7 +2196,7 @@ export function buildHouse(scene, mats) {
 
   // Soft romantic under-bed floating LED glow
   house.add(box(0.025, 0.018, 1.78, bedLedWarmMat, -1.98, FF + 0.04, -1.15, false, false));
-  const underBedLight = new THREE.PointLight(0xffa95a, 0.4, 3.8, 2.0);
+  const underBedLight = new THREE.PointLight(0xfff0de, 0.38, 3.8, 2.0);
   underBedLight.position.set(-2.22, FF + 0.16, -1.15);
   house.add(underBedLight);
   const ubEntry = { light: underBedLight, baseDay: 0.08, baseNight: 1.5 };
@@ -1758,7 +2207,7 @@ export function buildHouse(scene, mats) {
   for (const [bx, bz] of [[-4.8, -2.5], [-4.8, 0.9], [-1.8, 1.2], [-1.2, -2.8]]) {
     house.add(makeDownlight(bx, FC - 0.01, bz, mats));
   }
-  const bedRoomFill = new THREE.PointLight(0xffd7aa, 0.55, 10.5, 1.5);
+  const bedRoomFill = new THREE.PointLight(0xfff7ee, 0.65, 10.5, 1.5);
   bedRoomFill.position.set(-2.9, FC - 0.45, -1.1);
   house.add(bedRoomFill);
   const bfEntry = { light: bedRoomFill, baseDay: 0.2, baseNight: 2.2 };
@@ -1824,17 +2273,87 @@ export function buildHouse(scene, mats) {
     return fg;
   };
 
-  // 1. East Headboard Wall — Hero Fairy Mural Painting (exact 16:9 solid-oak frame, zero crop, bronze picture light!)
+  // Helper: transparent curvy cursive quote overlay decal (auto-fits width so NO letter ever clips!)
+  const makeCurvyQuoteTexture = (lines, cw = 1024, ch = 576, fontPx = 68, centerY = 0.50, lineStep = 74, fill = '#fffaf2', stroke = 'rgba(0, 0, 0, 0.50)', strokeW = 6, maxWidthRatio = 0.82) => {
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, cw, ch);
+
+    const fontStack = '"Brush Script MT", "Segoe Script", "Lucida Handwriting", "Snell Roundhand", cursive';
+    let fitPx = fontPx;
+    const maxW = cw * maxWidthRatio;
+    while (fitPx > 24) {
+      ctx.font = `italic 700 ${fitPx}px ${fontStack}`;
+      const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+      if (widest <= maxW) break;
+      fitPx -= 2;
+    }
+    const effStep = lineStep * (fitPx / fontPx);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    const startY = ch * centerY - ((lines.length - 1) * effStep) / 2;
+    lines.forEach((line, i) => {
+      const ly = startY + i * effStep;
+      if (stroke && strokeW > 0) {
+        ctx.lineWidth = strokeW;
+        ctx.strokeStyle = stroke;
+        ctx.strokeText(line, cw / 2, ly);
+      }
+      ctx.fillStyle = fill;
+      ctx.fillText(line, cw / 2, ly);
+    });
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  };
+
+  // 1. East Headboard Wall — Dark Matte Quote-Only Gallery Frame (high contrast, zero glare!)
   const muralGroup = new THREE.Group();
   muralGroup.position.set(0.28, FF + 1.96, -1.15);
   muralGroup.rotation.y = -Math.PI / 2;
   const muralW = 1.76;
-  const muralH = 0.99; // exact 16:9 (1344x756)
+  const muralH = 0.99;
   const mBar = 0.036;
   const mDepth = 0.044;
+  const muralQuoteTex = makeCurvyQuoteTexture(
+    ['what will i have when i lose you', 'what will i lose when i have you'],
+    1280, 720, 62, 0.50, 108, '#fff0d4', 'rgba(0, 0, 0, 0.65)', 4, 0.78
+  );
+  // Deep matte charcoal-espresso gallery background so the bright curvy quote pops razor-sharp!
+  const mBgCanvas = document.createElement('canvas');
+  mBgCanvas.width = 1280;
+  mBgCanvas.height = 720;
+  {
+    const bctx = mBgCanvas.getContext('2d');
+    const bg = bctx.createRadialGradient(640, 360, 60, 640, 360, 840);
+    bg.addColorStop(0.0, '#1e1916');
+    bg.addColorStop(1.0, '#0e0c0b');
+    bctx.fillStyle = bg;
+    bctx.fillRect(0, 0, 1280, 720);
+    // Subtle brushed-gold double hairline border inside the dark frame
+    bctx.strokeStyle = 'rgba(204, 168, 114, 0.58)';
+    bctx.lineWidth = 4;
+    bctx.strokeRect(38, 38, 1204, 644);
+    bctx.strokeStyle = 'rgba(204, 168, 114, 0.25)';
+    bctx.lineWidth = 2;
+    bctx.strokeRect(52, 52, 1176, 616);
+    bctx.drawImage(muralQuoteTex.image, 0, 0);
+  }
+  const mPrintTex = new THREE.CanvasTexture(mBgCanvas);
+  mPrintTex.colorSpace = THREE.SRGBColorSpace;
+  mPrintTex.anisotropy = 8;
   const mFaceMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#232528'),
-    roughness: 0.62,
+    map: mPrintTex,
+    emissive: new THREE.Color('#fff1d6'),
+    emissiveMap: muralQuoteTex,
+    emissiveIntensity: 0.45, // razor-sharp legible curvy lettering even under soft bedroom light!
+    roughness: 0.90,
     metalness: 0.0,
   });
   muralGroup.add(rBox(muralW + mBar * 0.6, muralH + mBar * 0.6, 0.016, 0.003, mats.oakWood, 0, 0, 0.008, true, true, 1));
@@ -1847,7 +2366,7 @@ export function buildHouse(scene, mats) {
   muralFace.position.z = 0.022;
   muralGroup.add(muralFace);
 
-  // Matching wide brushed-bronze staircase-style picture sconce + warm light wash + real PointLight
+  // Matching wide brushed-bronze staircase-style picture sconce + warm light wash
   const mTopY = muralH / 2 + mBar;
   muralGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, -0.34, mTopY + 0.08, 0.07, false, false, 1));
   muralGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, 0.34, mTopY + 0.08, 0.07, false, false, 1));
@@ -1856,25 +2375,23 @@ export function buildHouse(scene, mats) {
   mBarMesh.position.set(0, mTopY + 0.08, 0.15);
   muralGroup.add(mBarMesh);
   muralGroup.add(rBox(0.84, 0.012, 0.018, 0.002, bedLedWarmMat, 0, mTopY + 0.066, 0.15, false, false, 1));
-  bedWashMeshes.push(addPictureLightWash(muralGroup, muralW, muralH, mTopY, 0.032, 0.48));
-
-  new THREE.TextureLoader().load('/assets/art/fairy_mural.jpg', (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    mFaceMat.color.set('#ffffff');
-    mFaceMat.map = tex;
-    mFaceMat.needsUpdate = true;
-  });
+  bedWashMeshes.push(addPictureLightWash(muralGroup, muralW, muralH, mTopY, 0.032, 0.12));
   house.add(muralGroup);
 
-  // 2. Matching North Limewash Nightstand + Stacked Hardcover Books & Warm Candle
+  // 2. Matching North Limewash Nightstand (actual top surface = FF + 0.585m!) + Books + Candle + Bedroom Cot A5 Frame
   addContactShadow(house, -0.04, FF + 0.029, -2.42, 0.72, 0.72, 0.5);
   house.add(rBox(0.48, 0.54, 0.52, 0.045, mats.limewash, -0.04, FF + 0.27, -2.42, true, true, 3));
-  house.add(rBox(0.26, 0.032, 0.2, 0.006, mats.ceramicDark, -0.04, FF + 0.556, -2.42, true, true, 1));
-  house.add(rBox(0.22, 0.026, 0.17, 0.006, mats.linenCream, -0.04, FF + 0.585, -2.42, true, true, 1));
+  house.add(rBox(0.24, 0.032, 0.18, 0.006, mats.ceramicDark, 0.05, FF + 0.601, -2.50, true, true, 1));
+  house.add(rBox(0.20, 0.026, 0.15, 0.006, mats.linenCream, 0.05, FF + 0.630, -2.50, true, true, 1));
   const bedCandle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.088, 16), mats.paperLamp);
-  bedCandle.position.set(-0.08, FF + 0.584, -2.28);
+  bedCandle.position.set(0.06, FF + 0.629, -2.28);
   house.add(bedCandle);
+  // Matching A5 Oak Portrait Frame (bedroom cot.heic) standing right beside the cot!
+  const cotA5 = makeA5OakFrame('./public/assets/bedroom/bedroom_cot_portrait.jpg', true, 0.12);
+  cotA5.group.position.set(-0.11, FF + 0.585, -2.38);
+  cotA5.group.rotation.y = -Math.PI / 2 + 0.14; // angled softly toward the doorway & room center!
+  house.add(cotA5.group);
+  if (cotA5.wash) bedWashMeshes.push(cotA5.wash);
 
   // 3. South Wall — Arched Full-Length Oak Leaning Floor Mirror (x=-1.55, z=2.62)
   const mirrorMat = new THREE.MeshPhysicalMaterial({
@@ -1911,7 +2428,7 @@ export function buildHouse(scene, mats) {
   vMirrorFace.position.set(-3.75, FF + 1.48, 2.704);
   house.add(vMirrorFace);
   // Subtle warm vanity light wash
-  const vanityLight = new THREE.PointLight(0xffcb8c, 0.45, 4.2, 1.8);
+  const vanityLight = new THREE.PointLight(0xfff3e6, 0.45, 4.2, 1.8);
   vanityLight.position.set(-3.75, FF + 1.45, 2.35);
   house.add(vanityLight);
   const vanEntry = { light: vanityLight, baseDay: 0.16, baseNight: 1.4 };
@@ -1940,8 +2457,66 @@ export function buildHouse(scene, mats) {
   house.add(pouf);
   addContactShadow(house, -3.75, FF + 0.012, 2.02, 0.6, 0.6, 0.48);
 
-  // 5. South-West Wall — Floating Oak Bookshelf + Botanical Gallery Print (with bronze sconce + light wash!)
-  const swArt = makeBedroomArt(0.68, 0.88, 2);
+  // 5. South-West Wall (right side of dressing mirror) — Framed Minimalist Love Quote Print
+  const swQuoteCanvas = document.createElement('canvas');
+  swQuoteCanvas.width = 760;
+  swQuoteCanvas.height = 980;
+  {
+    const qctx = swQuoteCanvas.getContext('2d');
+    const bg = qctx.createRadialGradient(380, 490, 40, 380, 490, 620);
+    bg.addColorStop(0.0, '#f1ebe2');
+    bg.addColorStop(1.0, '#e3dbd0');
+    qctx.fillStyle = bg;
+    qctx.fillRect(0, 0, 760, 980);
+    // Subtle minimalist double hairline border
+    qctx.strokeStyle = 'rgba(120, 102, 82, 0.30)';
+    qctx.lineWidth = 3;
+    qctx.strokeRect(42, 42, 676, 896);
+
+    const qLines = [
+      "If I do things for you it's not for",
+      "you to love me, it's so you know",
+      "I love you.",
+    ];
+    let qPx = 44;
+    const maxLineW = 610;
+    while (qPx > 22) {
+      qctx.font = `400 ${qPx}px "Century Gothic", "Avenir Next", "Segoe UI", sans-serif`;
+      const widest = Math.max(...qLines.map((l) => qctx.measureText(l).width));
+      if (widest <= maxLineW) break;
+      qPx -= 1;
+    }
+    qctx.fillStyle = '#171412';
+    qctx.textAlign = 'center';
+    qctx.textBaseline = 'middle';
+    const lh = qPx * 1.52;
+    const sy = 490 - ((qLines.length - 1) * lh) / 2;
+    qLines.forEach((line, i) => qctx.fillText(line, 380, sy + i * lh));
+  }
+  const swQuoteTex = new THREE.CanvasTexture(swQuoteCanvas);
+  swQuoteTex.colorSpace = THREE.SRGBColorSpace;
+  swQuoteTex.anisotropy = 8;
+
+  const swArt = new THREE.Group();
+  {
+    const w = 0.68, h = 0.88;
+    swArt.add(rBox(w + 0.14, h + 0.14, 0.045, 0.008, mats.oakWood, 0, 0, 0, true, true, 1));
+    swArt.add(rBox(w + 0.06, h + 0.06, 0.014, 0.004, mats.linenCream, 0, 0, 0.02, false, false, 1));
+    const qFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshStandardMaterial({ map: swQuoteTex, roughness: 0.90, metalness: 0.0 })
+    );
+    qFace.position.z = 0.029;
+    swArt.add(qFace);
+    const topY = (h + 0.14) / 2;
+    swArt.add(rBox(0.052, 0.024, 0.16, 0.004, mats.brushedBronze, 0, topY + 0.08, 0.07, false, false, 1));
+    const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.44, 10), mats.brushedBronze);
+    sBar.rotation.z = Math.PI / 2;
+    sBar.position.set(0, topY + 0.08, 0.15);
+    swArt.add(sBar);
+    swArt.add(rBox(0.39, 0.011, 0.016, 0.002, bedLedWarmMat, 0, topY + 0.066, 0.15, false, false, 1));
+    bedWashMeshes.push(addPictureLightWash(swArt, w, h, topY, 0.036, 0.14));
+  }
   swArt.position.set(-5.45, FF + 1.72, 2.71);
   swArt.rotation.y = Math.PI;
   house.add(swArt);
@@ -2017,7 +2592,7 @@ export function buildHouse(scene, mats) {
   buildExactBedroomFrame(wMaxH * (1920 / 3417), wMaxH);
   house.add(wArtGroup);
 
-  new THREE.TextureLoader().load('/assets/bedroom/feature_portrait.jpg', (tex) => {
+  new THREE.TextureLoader().load('./public/assets/bedroom/feature_portrait.jpg', (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const img = tex.image;
@@ -2032,19 +2607,32 @@ export function buildHouse(scene, mats) {
     wFaceMat.map = tex;
     wFaceMat.needsUpdate = true;
   }, undefined, () => { });
-  // 6B. West Center Solid Limewash Wall — Frameless wall drawing/mural painted directly onto the wall
+  // 6B. West Center Solid Limewash Wall — Frameless wall drawing + quote painted BELOW it on the wall
   //     (zero frame, zero backing, exact 9:16 ratio, matching bronze picture sconce + warm light!)
   const winArtGroup = new THREE.Group();
-  winArtGroup.position.set(HOUSE.minX + 0.004, FF + 1.48, -1.7);
+  winArtGroup.position.set(HOUSE.minX + 0.004, FF + 1.56, -1.7);
   winArtGroup.rotation.y = Math.PI / 2;
-  const waMaxW = 1.48;
-  const waMaxH = 2.38;
+  const waMaxW = 1.38;
+  const waMaxH = 2.02; // leaves clean limewash plaster space below the drawing for the quote!
   const waFaceMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#232528'),
     roughness: 0.80,
     metalness: 0.0,
     polygonOffset: true,
     polygonOffsetFactor: -1,
+  });
+
+  // Bold dark-espresso curvy quote painted directly on the white limewash wall BELOW the drawing
+  const wallDrawingQuoteTex = makeCurvyQuoteTexture(
+    ['Love to be Loved by you'],
+    1024, 220, 62, 0.50, 80, '#14100d', 'rgba(20, 16, 13, 0.30)', 2, 0.84
+  );
+  const wallDrawingQuoteMat = new THREE.MeshBasicMaterial({
+    map: wallDrawingQuoteTex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
   });
 
   let winArtWash = null;
@@ -2063,10 +2651,17 @@ export function buildHouse(scene, mats) {
     const face = new THREE.Mesh(new THREE.PlaneGeometry(imgW, imgH), waFaceMat);
     face.position.z = 0.0;
     winArtGroup.add(face);
-    // Matching brushed-bronze staircase-style picture sconce + warm light wash (zero shader-light cost!)
-    const topY = imgH / 2;
-    const barW = Math.max(0.42, Math.min(0.76, imgW * 0.58));
-    const glowW = Math.max(0.36, Math.min(0.68, imgW * 0.52));
+    // Quote on the clean limewash wall BELOW the drawing (outside the drawing!)
+    const quoteH = 0.28;
+    const quoteW = Math.min(1.56, Math.max(1.22, imgW * 1.18));
+    const quoteY = -imgH / 2 - 0.20;
+    const quoteMesh = new THREE.Mesh(new THREE.PlaneGeometry(quoteW, quoteH), wallDrawingQuoteMat);
+    quoteMesh.position.set(0, quoteY, 0.002);
+    winArtGroup.add(quoteMesh);
+    // Matching brushed-bronze staircase-style picture sconce mounted neatly above the drawing
+    const topY = imgH / 2 + 0.04;
+    const barW = Math.max(0.42, Math.min(0.76, imgW * 0.62));
+    const glowW = Math.max(0.36, Math.min(0.68, imgW * 0.56));
     winArtGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, -barW * 0.28, topY + 0.08, 0.07, false, false, 1));
     winArtGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, barW * 0.28, topY + 0.08, 0.07, false, false, 1));
     const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, barW, 12), mats.brushedBronze);
@@ -2074,7 +2669,7 @@ export function buildHouse(scene, mats) {
     sBar.position.set(0, topY + 0.08, 0.15);
     winArtGroup.add(sBar);
     winArtGroup.add(rBox(glowW, 0.011, 0.016, 0.002, bedLedWarmMat, 0, topY + 0.066, 0.15, false, false, 1));
-    winArtWash = addPictureLightWash(winArtGroup, imgW, imgH, topY, 0.008, 0.46);
+    winArtWash = addPictureLightWash(winArtGroup, imgW, imgH, topY, 0.008, 0.10);
     winArtWash.visible = bedroomSwitchOn;
     bedWashMeshes.push(winArtWash);
   };
@@ -2082,7 +2677,7 @@ export function buildHouse(scene, mats) {
   buildWindowDrawingFrame(waMaxH * (1530 / 2720), waMaxH);
   house.add(winArtGroup);
 
-  new THREE.TextureLoader().load('/assets/bedroom/window_drawing.jpg', (tex) => {
+  new THREE.TextureLoader().load('./public/assets/bedroom/window_drawing.jpg', (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const img = tex.image;
@@ -2172,7 +2767,7 @@ export function buildHouse(scene, mats) {
     // Warm oak-floor upward GI bounces
     { pos: [-3.4, 0.48, -2.5], color: 0xffd7a8, dist: 9.0, day: 1.55, night: 0.06, isBed: false },
     { pos: [3.2, 0.55, -2.2], color: 0xffdfba, dist: 8.5, day: 1.35, night: 0.05, isBed: false },
-    { pos: [-3.2, FF + 0.55, -1.8], color: 0xffdbb0, dist: 8.5, day: 1.4, night: 0.05, isBed: true },
+    { pos: [-3.2, FF + 0.55, -1.8], color: 0xfff5ea, dist: 8.5, day: 1.4, night: 0.05, isBed: true },
     // Cool diffused sky daylight fills right inside glass doors
     { pos: [-3.2, 2.2, -3.65], color: 0xd9e8f8, dist: 9.5, day: 1.25, night: 0.25, isBed: false },
     { pos: [3.2, 2.2, -3.65], color: 0xd9e8f8, dist: 9.0, day: 1.15, night: 0.22, isBed: false },
@@ -2300,8 +2895,8 @@ export function buildHouse(scene, mats) {
     house.add(bPlane);
     giBounceMats.push(bMat);
   };
-  addGiFloor('/textures/gi/gi_ao_ground.png', '/textures/gi/gi_bounce_ground.png', 0.0, 1.0, 0.0, 13.0, 10.4);
-  addGiFloor('/textures/gi/gi_ao_firstfloor.png', '/textures/gi/gi_bounce_firstfloor.png', -3.11, -0.7, FF, 6.78, 7.0);
+  addGiFloor('./public/textures/gi/gi_ao_ground.png', './public/textures/gi/gi_bounce_ground.png', 0.0, 1.0, 0.0, 13.0, 10.4);
+  addGiFloor('./public/textures/gi/gi_ao_firstfloor.png', './public/textures/gi/gi_bounce_firstfloor.png', -3.11, -0.7, FF, 6.78, 7.0);
 
   // Interactive companion dog's stitched terracotta-leather fetch ball on Living Room rug
   const ballCanvas = document.createElement('canvas');
@@ -2368,10 +2963,10 @@ export function buildHouse(scene, mats) {
       if (swayEntry) swayEntry.mesh = m;
     }, undefined, () => { });
   };
-  swapProp('/models/akari_pendant.glb', [-3.7, GC - 0.92, -1.6], 0, akari, 1.0, swayPendants[0]);
-  swapProp('/models/bedroom_pendant.glb', [-2.85, FC - 0.62, -1.15], 0, bedDrum, 1.0, swayPendants[1]);
-  swapProp('/models/turntable.glb', [-6.08, 0.82, 0.12], Math.PI / 2, tt, 1.0);
-  swapProp('/models/toaster.glb', [cabX - 0.12, 0.946, -2.38], -Math.PI / 2, toasterGroup, 1.0);
+  swapProp('./public/models/akari_pendant.glb', [-3.7, GC - 0.92, -1.6], 0, akari, 1.0, swayPendants[0]);
+  swapProp('./public/models/bedroom_pendant.glb', [-2.85, FC - 0.62, -1.15], 0, bedDrum, 1.0, swayPendants[1]);
+  swapProp('./public/models/turntable.glb', [-6.08, 0.82, 0.12], Math.PI / 2, tt, 1.0);
+  swapProp('./public/models/toaster.glb', [cabX - 0.12, 0.946, -2.38], -Math.PI / 2, toasterGroup, 1.0);
 
   // Ensure bedroom starts pitch-black with glowing radium switch, crescent moon & stars!
   setBedroomSwitchState(false);
@@ -2405,10 +3000,19 @@ export function buildHouse(scene, mats) {
       espresso: esp,
       fruitBowl: fruitGroup,
     },
-    interactables: [bDoorPanel, dogBall, ...switchHitBoxes],
+    interactables: [fDoorPanel, ...frontLock.hitMeshes, bDoorPanel, ...bedroomLock.hitMeshes, dogBall, bedBookHit, ...switchHitBoxes],
     updateElectronics,
+    updateFrontDoor,
+    toggleFrontDoor,
+    isFrontDoorOpen: () => frontDoorOpen,
+    setFrontDoorOpen(open) {
+      if (frontDoorOpen !== !!open && onDoorLatch) onDoorLatch(!!open);
+      frontDoorOpen = !!open;
+    },
     updateBedroomDoor,
     updateBedroomSwitch,
+    updateBedBook,
+    setBedBookOpen,
     setBedroomSwitchState,
     setBedroomFlicker,
     toggleBedroomDoor,

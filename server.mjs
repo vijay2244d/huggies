@@ -69,6 +69,9 @@ function resolveFile(rawUrl) {
   if (rel.startsWith('src/')) {
     candidate = path.resolve(__dirname, rel);
     if (!isInsideDir(candidate, SRC_DIR)) return null;
+  } else if (rel.startsWith('public/')) {
+    candidate = path.resolve(PUBLIC_DIR, rel.slice('public/'.length));
+    if (!isInsideDir(candidate, PUBLIC_DIR)) return null;
   } else {
     candidate = path.resolve(PUBLIC_DIR, rel);
     if (!isInsideDir(candidate, PUBLIC_DIR)) return null;
@@ -159,9 +162,9 @@ const server = http.createServer((req, res) => {
     const museumDir = path.join(PUBLIC_DIR, 'assets', 'museum');
     const images = fs.existsSync(museumDir)
       ? fs.readdirSync(museumDir)
-          .filter((f) => IMAGE_EXT.has(path.extname(f).toLowerCase()))
-          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-          .map((f) => `/assets/museum/${encodeURIComponent(f)}`)
+        .filter((f) => IMAGE_EXT.has(path.extname(f).toLowerCase()))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .map((f) => `/assets/museum/${encodeURIComponent(f)}`)
       : [];
     sendJson(res, { images }, isHead);
     return;
@@ -169,12 +172,16 @@ const server = http.createServer((req, res) => {
   if (urlPath === '/api/music') {
     const musicDir = path.join(PUBLIC_DIR, 'assets', 'music');
     const tracks = {};
+    const bedroom = [];
     if (fs.existsSync(musicDir)) {
-      for (const f of fs.readdirSync(musicDir)) {
+      const files = fs.readdirSync(musicDir).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      for (const f of files) {
         if (!AUDIO_EXT.has(path.extname(f).toLowerCase())) continue;
         const lower = f.toLowerCase();
         const url = `/assets/music/${encodeURIComponent(f)}`;
-        if (lower.includes('marakkavillaye') || lower.includes('jersey') || lower.includes('reconcile') || lower.includes('fight')) {
+        if (lower.startsWith('bedroom_') || lower.startsWith('bedroom-')) {
+          bedroom.push({ url, name: f });
+        } else if (lower.includes('marakkavillaye') || lower.includes('jersey') || lower.includes('reconcile') || lower.includes('fight')) {
           tracks.reconcile = { url, name: f };
         } else if (lower.includes('morning')) {
           tracks.morning = { url, name: f };
@@ -187,7 +194,7 @@ const server = http.createServer((req, res) => {
         }
       }
     }
-    sendJson(res, { tracks }, isHead);
+    sendJson(res, { tracks, bedroom }, isHead);
     return;
   }
 
