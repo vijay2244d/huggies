@@ -17,8 +17,8 @@
 <body>
   <div id="canvas-host"></div>
 
-  <!-- Welcome / Pointer Lock overlay -->
-  <div id="intro-overlay" class="overlay">
+  <!-- Welcome / Loading + Pointer Lock overlay -->
+  <div id="intro-overlay" class="overlay is-loading">
     <div class="intro-card">
       <div class="eyebrow">INTERACTIVE 3D ARCHITECTURE • POV</div>
       <h1>Our Future Home</h1>
@@ -27,9 +27,18 @@
         with your portrait wall &amp; custom step audio, and calm first-floor bedroom —
         from soft morning daylight to romantic night lamplight.
       </p>
+      <div id="intro-loader" class="intro-loader" aria-live="polite">
+        <div class="load-track">
+          <div id="load-bar-fill" class="load-fill"></div>
+        </div>
+        <div class="load-meta">
+          <span id="load-status">Preparing home &amp; lighting…</span>
+          <span id="load-pct">0%</span>
+        </div>
+      </div>
       <div class="intro-actions">
-        <button id="btn-enter" class="btn primary">Enter House (Free-Roam)</button>
-        <button id="btn-tour-start" class="btn ghost">Watch Cinematic Tour</button>
+        <button id="btn-enter" class="btn primary is-waiting">Enter House (Free-Roam)</button>
+        <button id="btn-tour-start" class="btn ghost is-waiting">Watch Cinematic Tour</button>
       </div>
       <div class="controls-strip">
         <span><kbd>WASD</kbd> Move</span>
@@ -85,8 +94,8 @@
     </div>
 
     <section class="drawer-section">
-      <label class="section-label">Time of Day (<span id="time-readout">Morning</span>)</label>
-      <input id="time-slider" type="range" min="0" max="1" step="0.005" value="0.08" />
+      <label class="section-label">Time of Day (<span id="time-readout">Night</span>)</label>
+      <input id="time-slider" type="range" min="0" max="1" step="0.005" value="0.95" />
       <div class="slider-labels">
         <span>Morning</span>
         <span>Golden Dusk</span>
@@ -95,10 +104,10 @@
       <div class="cal-grid" style="margin-top:12px;">
         <label class="mini-label">Bedroom Lights</label>
         <select id="bedroom-light-mode" class="mini-select">
-          <option value="glow" selected>Romantic Glow (Auto)</option>
+          <option value="glow">Romantic Glow (Auto)</option>
           <option value="bright">Warm Bright</option>
           <option value="soft">Candle Soft</option>
-          <option value="off">Off</option>
+          <option value="off" selected>Off (Pitch-Black Radium)</option>
         </select>
 
         <label class="mini-label">Companion Dog</label>

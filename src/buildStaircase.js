@@ -307,15 +307,18 @@ function makeSlotPlaceholderTexture(slotNum) {
     const washBaseH = Math.max(0.42, cfg.h * 0.92);
     const lightWash = addPictureLightWash(pGroup, cfg.w, cfg.h, frameH / 2, 0.044, 0.36);
 
-    // Add real warm picture point light on EVERY staircase portrait (hero slightly brighter)
-    const pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
-    pLight.position.set(0, frameH / 2 - 0.05, 0.48);
-    pGroup.add(pLight);
-    warmLights.push({
-      light: pLight,
-      baseDay: idx === 2 ? 0.65 : 0.42,
-      baseNight: idx === 2 ? 2.9 : 2.1,
-    });
+    // Add real point lights on hero + alternate frames (all 5 still have glowing sconces + warm washes!)
+    let pLight = null;
+    if (idx === 0 || idx === 2 || idx === 4) {
+      pLight = new THREE.PointLight(0xffcb8c, idx === 2 ? 1.5 : 1.05, 3.8, 1.7);
+      pLight.position.set(0, frameH / 2 - 0.05, 0.48);
+      pGroup.add(pLight);
+      warmLights.push({
+        light: pLight,
+        baseDay: idx === 2 ? 0.65 : 0.42,
+        baseNight: idx === 2 ? 2.9 : 2.1,
+      });
+    }
 
     const baseMatteW = frameW - 0.1;
     const baseMatteH = frameH - 0.1;
@@ -348,7 +351,7 @@ function makeSlotPlaceholderTexture(slotNum) {
       const targetWashH = Math.max(0.42, imgH * 0.92);
       lightWash.scale.set(targetWashW / washBaseW, targetWashH / washBaseH, 1);
       lightWash.position.y = topY + 0.055 - targetWashH / 2;
-      pLight.position.y = topY - 0.05;
+      if (pLight) pLight.position.y = topY - 0.05;
     }
 
     g.add(pGroup);

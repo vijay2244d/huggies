@@ -198,11 +198,24 @@ const server = http.createServer((req, res) => {
     return;
   }
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, {
+  const stat = fs.statSync(filePath);
+  const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+  const lastMod = stat.mtime.toUTCString();
+  const headers = {
     ...SECURITY_HEADERS,
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': 'no-cache',
-  });
+    ETag: etag,
+    'Last-Modified': lastMod,
+  };
+  // Fast 304 Not Modified for unchanged heavy GLBs, HDRIs & textures (instant reload with zero stale edits!)
+  const inm = req.headers['if-none-match'];
+  if (inm && inm === etag) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  res.writeHead(200, headers);
   if (isHead) {
     res.end();
     return;

@@ -14,7 +14,7 @@ function box(w, h, d, mat, x, y, z, cast = true, receive = true) {
 }
 
 // Reusable architectural black-steel floor-to-ceiling window / sliding door assembly
-function makeSteelWindow(width, height, panesX, panesY, mats, orientation = 'z') {
+function makeSteelWindow(width, height, panesX, panesY, mats, orientation = 'z', showHandle = true) {
   const g = new THREE.Group();
   const frameT = 0.062;
   const depth = 0.095;
@@ -29,8 +29,10 @@ function makeSteelWindow(width, height, panesX, panesY, mats, orientation = 'z')
     g.add(box(0.04, height, depth * 0.88, mats.blackSteel, x, 0, 0, true, false));
   }
   // Subtle minimalist vertical sliding-door pull handle
-  const handle = rBox(0.022, 0.34, 0.045, 0.006, mats.blackSteel, -width * 0.16, -0.35, 0.065, false, false, 1);
-  g.add(handle);
+  if (showHandle) {
+    const handle = rBox(0.022, 0.34, 0.045, 0.006, mats.blackSteel, -width * 0.16, -0.35, 0.065, false, false, 1);
+    g.add(handle);
+  }
 
   for (let j = 1; j < panesY; j++) {
     const y = -height / 2 + (height / panesY) * j;
@@ -1171,9 +1173,15 @@ export function buildHouse(scene, mats) {
 
   house.add(box(0.24, FC - FF, 2.1, mats.limewash, HOUSE.minX - 0.12, (FC + FF) / 2, 1.85));
   house.add(box(0.24, 0.35, 5.0, mats.limewash, HOUSE.minX - 0.12, FC - 0.175, -1.7));
-  const bedWestWin = makeSteelWindow(5.0, FC - FF - 0.35, 3, 3, mats, 'x');
-  bedWestWin.position.set(HOUSE.minX, FF + (FC - FF - 0.35) / 2, -1.7);
-  house.add(bedWestWin);
+  // Split West wall: solid limewash feature wall across the center drawing bay (no glass door!)
+  // flanked by clean fixed black-steel daylight windows on both sides
+  house.add(box(0.24, FC - FF, 1.70, mats.limewash, HOUSE.minX - 0.12, (FC + FF) / 2, -1.7));
+  const bedWestWinNorth = makeSteelWindow(1.65, FC - FF - 0.35, 1, 3, mats, 'x', false);
+  bedWestWinNorth.position.set(HOUSE.minX, FF + (FC - FF - 0.35) / 2, -3.375);
+  house.add(bedWestWinNorth);
+  const bedWestWinSouth = makeSteelWindow(1.65, FC - FF - 0.35, 1, 3, mats, 'x', false);
+  bedWestWinSouth.position.set(HOUSE.minX, FF + (FC - FF - 0.35) / 2, -0.025);
+  house.add(bedWestWinSouth);
 
   house.add(box(2.7, FC - FF, 0.24, mats.limewash, -5.15, (FC + FF) / 2, HOUSE.minZ));
   house.add(box(2.3, FC - FF, 0.24, mats.limewash, -0.7, (FC + FF) / 2, HOUSE.minZ));
@@ -1181,6 +1189,156 @@ export function buildHouse(scene, mats) {
   const bedNorthWin = makeSteelWindow(2.0, FC - FF - 0.35, 2, 3, mats, 'z');
   bedNorthWin.position.set(-2.85, FF + (FC - FF - 0.35) / 2, HOUSE.minZ);
   house.add(bedNorthWin);
+
+  // Blackout window shades (lowered automatically when bedroom switch is OFF for true pitch-black darkness!)
+  const bedBlackoutMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const bedBlackoutMeshes = [];
+  for (const [bx, bz, bw, rotY] of [
+    [HOUSE.minX + 0.06, -3.375, 1.66, Math.PI / 2],
+    [HOUSE.minX + 0.06, -0.025, 1.66, Math.PI / 2],
+    [-2.85, HOUSE.minZ + 0.06, 2.02, 0],
+    [0.37, 1.73, 1.48, Math.PI / 2], // Doorway blackout: open door looks into pure pitch-black!
+  ]) {
+    const h = bz === 1.73 ? 2.40 : FC - FF - 0.34;
+    const y = bz === 1.73 ? FF + 1.20 : FF + h / 2;
+    const shade = new THREE.Mesh(
+      new THREE.PlaneGeometry(bw, h),
+      new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide })
+    );
+    shade.position.set(bx, y, bz);
+    shade.rotation.y = rotY;
+    shade.visible = true;
+    house.add(shade);
+    bedBlackoutMeshes.push(shade);
+  }
+  // Full interior pitch-black shell (seals all walls/floor/ceiling seams to pure #000000 when lights are OFF!)
+  const bedPitchShell = new THREE.Mesh(
+    new THREE.BoxGeometry(6.84, FC - FF - 0.02, 6.96),
+    new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide })
+  );
+  bedPitchShell.position.set(-3.04, FF + (FC - FF) / 2, -0.68);
+  bedPitchShell.visible = true;
+  house.add(bedPitchShell);
+  bedBlackoutMeshes.push(bedPitchShell);
+
+  // Dedicated bedroom-only LED strip material & picture-light wash tracker (turns fully OFF when pitch-black!)
+  const bedLedWarmMat = mats.ledWarm.clone();
+  const bedWashMeshes = [];
+
+  // Glow-in-the-dark RADIUM STARS & CRESCENT MOON ceiling stickers (2048x2048 crisp phosphor texture!)
+  const radiumCanvas = document.createElement('canvas');
+  radiumCanvas.width = 1024;
+  radiumCanvas.height = 1024;
+  {
+    const rc = radiumCanvas.getContext('2d');
+    rc.clearRect(0, 0, 1024, 1024);
+
+    // Deterministic seeded PRNG so stars stay consistent every load
+    let seed = 20270102;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const drawStar = (cx, cy, outerR, innerR, pts, rot, glowAlpha) => {
+      rc.save();
+      rc.translate(cx, cy);
+      rc.rotate(rot);
+      // Soft radium phosphor aura
+      const hg = rc.createRadialGradient(0, 0, innerR * 0.2, 0, 0, outerR * 2.5);
+      hg.addColorStop(0.0, `rgba(110, 255, 148, ${0.55 * glowAlpha})`);
+      hg.addColorStop(0.35, `rgba(52, 232, 108, ${0.24 * glowAlpha})`);
+      hg.addColorStop(1.0, 'rgba(30, 180, 80, 0.0)');
+      rc.fillStyle = hg;
+      rc.beginPath();
+      rc.arc(0, 0, outerR * 2.5, 0, Math.PI * 2);
+      rc.fill();
+      // Crisp plastic glow-in-the-dark star body
+      rc.beginPath();
+      for (let i = 0; i < pts * 2; i++) {
+        const a = (i * Math.PI) / pts - Math.PI / 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        if (i === 0) rc.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else rc.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      rc.closePath();
+      rc.fillStyle = `rgba(162, 255, 180, ${0.95 * glowAlpha})`;
+      rc.fill();
+      rc.lineWidth = 1.2;
+      rc.strokeStyle = `rgba(225, 255, 232, ${0.9 * glowAlpha})`;
+      rc.stroke();
+      rc.restore();
+    };
+
+    // Subtle, delicate crescent moon positioned above the bed area
+    const mx = 670, my = 470, mr = 38;
+    const mg = rc.createRadialGradient(mx, my, mr * 0.2, mx, my, mr * 2.4);
+    mg.addColorStop(0.0, 'rgba(130, 240, 160, 0.34)');
+    mg.addColorStop(0.38, 'rgba(60, 200, 105, 0.12)');
+    mg.addColorStop(1.0, 'rgba(20, 140, 65, 0.0)');
+    rc.fillStyle = mg;
+    rc.beginPath();
+    rc.arc(mx, my, mr * 2.4, 0, Math.PI * 2);
+    rc.fill();
+
+    // Paint crescent moon on offscreen layer so cutout never erases background halo
+    const moonC = document.createElement('canvas');
+    moonC.width = 160;
+    moonC.height = 160;
+    const mc = moonC.getContext('2d');
+    mc.fillStyle = 'rgba(165, 242, 184, 0.78)';
+    mc.beginPath();
+    mc.arc(80, 80, mr, 0, Math.PI * 2);
+    mc.fill();
+    mc.globalCompositeOperation = 'destination-out';
+    mc.beginPath();
+    mc.arc(95, 71, mr * 0.84, 0, Math.PI * 2);
+    mc.fill();
+    rc.drawImage(moonC, mx - 80, my - 80);
+
+    // Sparse, delicate radium star stickers (~54 total, nicely spaced across the ceiling!)
+    const placed = [];
+    for (let i = 0; i < 160 && placed.length < 54; i++) {
+      const sx = 64 + rand() * 896;
+      const sy = 64 + rand() * 896;
+      if (Math.hypot(sx - mx, sy - my) < 95) continue;
+      if (placed.some(([px, py]) => Math.hypot(px - sx, py - sy) < 62)) continue; // keep airy spacing!
+      placed.push([sx, sy]);
+      const roll = rand();
+      if (roll < 0.16) {
+        drawStar(sx, sy, 8 + rand() * 4, 3.3 + rand() * 1.6, 5, rand() * Math.PI * 2, 0.58); // gentle hero 5-pt star
+      } else if (roll < 0.52) {
+        drawStar(sx, sy, 4.8 + rand() * 2.6, 2.0 + rand() * 1.0, 5, rand() * Math.PI * 2, 0.48); // small 5-pt star
+      } else {
+        // Tiny faint stardust dot
+        const dr = 1.2 + rand() * 1.4;
+        const dg = rc.createRadialGradient(sx, sy, 0.2, sx, sy, dr * 2.6);
+        dg.addColorStop(0.0, 'rgba(180, 245, 196, 0.56)');
+        dg.addColorStop(0.45, 'rgba(85, 210, 122, 0.22)');
+        dg.addColorStop(1.0, 'rgba(30, 160, 70, 0.0)');
+        rc.fillStyle = dg;
+        rc.beginPath();
+        rc.arc(sx, sy, dr * 2.6, 0, Math.PI * 2);
+        rc.fill();
+      }
+    }
+  }
+  const radiumCeilingTex = new THREE.CanvasTexture(radiumCanvas);
+  radiumCeilingTex.colorSpace = THREE.SRGBColorSpace;
+  radiumCeilingTex.anisotropy = 4;
+  const radiumCeilingMat = new THREE.MeshBasicMaterial({
+    map: radiumCeilingTex,
+    transparent: true,
+    opacity: 0.42, // subtle, soft, soothing radium glow (never overpowering!)
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const radiumCeiling = new THREE.Mesh(new THREE.PlaneGeometry(6.75, 6.85), radiumCeilingMat);
+  radiumCeiling.rotation.x = Math.PI / 2;
+  radiumCeiling.position.set(-3.04, FC - 0.032, -0.68); // strictly inside bedPitchShell so stars glow cleanly on pure #000000 ceiling!
+  radiumCeiling.renderOrder = 10;
+  house.add(radiumCeiling);
 
   const bCurt1 = makeCurtain(1.1, FC - FF - 0.2, mats.curtain, 10);
   bCurt1.position.set(-4.35, FF + (FC - FF - 0.2) / 2, HOUSE.minZ + 0.22);
@@ -1195,6 +1353,109 @@ export function buildHouse(scene, mats) {
   house.add(box(0.22, FC - FF, 5.2, mats.limewash, 0.4, (FC + FF) / 2, -1.6));
   house.add(box(0.22, FC - FF, 0.45, mats.limewash, 0.4, (FC + FF) / 2, 2.65));
   house.add(box(0.22, 0.65, 1.45, mats.limewash, 0.4, FC - 0.325, 1.725));
+
+  // ------------------------------------------------------------------
+  // Physical Bedroom Wall Light Switch (Inside Bedroom Doorway ONLY — outside switch removed!)
+  //   Glows softly in pitch-black darkness (toneMapped:false) so you can always find & flip it!
+  // ------------------------------------------------------------------
+  const switchRockers = [];
+  const switchHitBoxes = [];
+  const switchGlowMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#c8ffe0'),
+    emissive: new THREE.Color('#7affad'),
+    emissiveIntensity: 1.65,
+    roughness: 0.25,
+    toneMapped: false, // stays visibly glowing even at 6% pitch-black exposure!
+  });
+  const switchPlateMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#efe9df'),
+    emissive: new THREE.Color('#6effa2'),
+    emissiveIntensity: 0.22,
+    roughness: 0.44,
+    metalness: 0.04,
+    toneMapped: false,
+  });
+  const switchInnerMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#1d1a17'),
+    roughness: 0.68,
+    metalness: 0.08,
+  });
+
+  const makeWallSwitch = (x, y, z, rotY) => {
+    const sg = new THREE.Group();
+    sg.position.set(x, y, z);
+    sg.rotation.y = rotY;
+    // Slim brushed-bronze architectural faceplate flush against interior East wall
+    sg.add(rBox(0.115, 0.165, 0.012, 0.004, mats.brushedBronze, 0, 0, 0.006, false, true, 1));
+    // Soft glowing perimeter frame so the switch is easy to spot in pitch darkness
+    const glowRim = rBox(0.080, 0.124, 0.007, 0.003, switchGlowMat, 0, 0, 0.011, false, false, 1);
+    glowRim.renderOrder = 12;
+    sg.add(glowRim);
+    // Dark recessed inner switch bezel
+    sg.add(rBox(0.068, 0.11, 0.008, 0.003, switchInnerMat, 0, 0, 0.013, false, false, 1));
+    // Pivoting matte-ivory rocker paddle (tilts UP when ON, DOWN when OFF)
+    const rockerPivot = new THREE.Group();
+    rockerPivot.position.set(0, 0, 0.017);
+    const paddle = rBox(0.052, 0.09, 0.014, 0.003, switchPlateMat, 0, 0, 0.006, true, true, 1);
+    paddle.renderOrder = 12;
+    rockerPivot.add(paddle);
+    // Crisp glowing indicator strip on the rocker face
+    const ledStrip = rBox(0.028, 0.009, 0.004, 0.001, switchGlowMat, 0, 0.026, 0.014, false, false, 1);
+    ledStrip.renderOrder = 13;
+    rockerPivot.add(ledStrip);
+    sg.add(rockerPivot);
+    switchRockers.push(rockerPivot);
+
+    // Generous invisible raycast collider so POV click / E press catches cleanly from inside or doorway
+    const hit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.38, 0.16),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    hit.position.set(0, 0, 0.05);
+    hit.userData = { interact: 'bedroomLightSwitch' };
+    sg.add(hit);
+    switchHitBoxes.push(hit);
+    house.add(sg);
+  };
+
+  // Mounted inside the Bedroom ONLY at 1.24m height on the latch/handle side of doorway (z = 2.60)
+  makeWallSwitch(0.288, FF + 1.24, 2.60, -Math.PI / 2);
+
+  let bedroomSwitchOn = false;
+  let bedroomSwitchAngle = 0.20;
+  function setBedroomSwitchState(isOn) {
+    bedroomSwitchOn = !!isOn;
+    if (bedroomSwitchOn) {
+      // Lights ON: warm lit bedroom, faint pale stickers on the ceiling, subtle switch glow
+      switchGlowMat.emissiveIntensity = 0.18;
+      switchPlateMat.emissiveIntensity = 0.0;
+      radiumCeilingMat.opacity = 0.06;
+      bedLedWarmMat.emissiveIntensity = 1.6;
+      for (const s of bedBlackoutMeshes) s.visible = false;
+      for (const w of bedWashMeshes) w.visible = true;
+    } else {
+      // Lights OFF: pitch-black bedroom — glowing switch + subtle dimmed radium moon & sparse stars!
+      switchGlowMat.emissiveIntensity = 1.65;
+      switchPlateMat.emissiveIntensity = 0.22;
+      radiumCeilingMat.opacity = 0.42;
+      bedLedWarmMat.emissiveIntensity = 0.0;
+      for (const s of bedBlackoutMeshes) s.visible = true;
+      for (const w of bedWashMeshes) w.visible = false;
+    }
+  }
+  function setBedroomFlicker(mul) {
+    if (!bedroomSwitchOn) return;
+    bedLedWarmMat.emissiveIntensity = 1.6 * mul;
+    const lit = mul > 0.35;
+    for (const w of bedWashMeshes) w.visible = lit;
+    // Brief inverse radium flash on the ceiling stickers as the room flickers dark <-> bright!
+    radiumCeilingMat.opacity = THREE.MathUtils.lerp(0.38, 0.06, Math.min(1, mul));
+  }
+  function updateBedroomSwitch(dt) {
+    const target = bedroomSwitchOn ? -0.20 : 0.20;
+    bedroomSwitchAngle += (target - bedroomSwitchAngle) * Math.min(1, dt * 16);
+    for (const r of switchRockers) r.rotation.x = bedroomSwitchAngle;
+  }
 
   // Interactive Hinged White Oak Bedroom Door with Black-Steel Frame & Brushed-Bronze Lever Handles!
   const bDoorW = 1.42;
@@ -1337,7 +1598,7 @@ export function buildHouse(scene, mats) {
   }
 
   // Indirect warm LED cove light tucked behind the full-width oak headboard!
-  house.add(box(0.025, 0.018, 4.28, mats.ledWarm, 0.25, FF + 1.18, -1.15, false, false));
+  house.add(box(0.025, 0.018, 4.28, bedLedWarmMat, 0.25, FF + 1.18, -1.15, false, false));
   const coveLight = new THREE.PointLight(0xffb563, 1.0, 6.5, 1.7);
   coveLight.position.set(-0.1, FF + 1.55, -1.15);
   house.add(coveLight);
@@ -1485,7 +1746,7 @@ export function buildHouse(scene, mats) {
   bedroomLights.push(cpEntry);
 
   // Soft romantic under-bed floating LED glow
-  house.add(box(0.025, 0.018, 1.78, mats.ledWarm, -1.98, FF + 0.04, -1.15, false, false));
+  house.add(box(0.025, 0.018, 1.78, bedLedWarmMat, -1.98, FF + 0.04, -1.15, false, false));
   const underBedLight = new THREE.PointLight(0xffa95a, 0.4, 3.8, 2.0);
   underBedLight.position.set(-2.22, FF + 0.16, -1.15);
   house.add(underBedLight);
@@ -1505,7 +1766,7 @@ export function buildHouse(scene, mats) {
   bedroomLights.push(bfEntry);
 
   // Wardrobe subtle top accent strip
-  house.add(box(1.96, 0.018, 0.022, mats.ledWarm, -0.78, FC - 0.09, -3.45, false, false));
+  house.add(box(1.96, 0.018, 0.022, bedLedWarmMat, -0.78, FC - 0.09, -3.45, false, false));
 
   // ------------------------------------------------------------------
   // 6B. RICH BEDROOM WALL ART, VANITY, MIRRORS, NIGHTSTAND #2, BOOKS, BASKET & CEILING PENDANT
@@ -1558,24 +1819,53 @@ export function buildHouse(scene, mats) {
     sBar.rotation.z = Math.PI / 2;
     sBar.position.set(0, topY + 0.08, 0.15);
     fg.add(sBar);
-    fg.add(rBox(glowW, 0.011, 0.016, 0.002, mats.ledWarm, 0, topY + 0.066, 0.15, false, false, 1));
-    addPictureLightWash(fg, w, h, topY, 0.036, 0.38);
+    fg.add(rBox(glowW, 0.011, 0.016, 0.002, bedLedWarmMat, 0, topY + 0.066, 0.15, false, false, 1));
+    bedWashMeshes.push(addPictureLightWash(fg, w, h, topY, 0.036, 0.38));
     return fg;
   };
 
-  // 1. East Headboard Wall Duo Artworks (each with bronze picture sconce + warm light!)
-  for (const [az, st] of [[-1.68, 0], [-0.62, 1]]) {
-    const art = makeBedroomArt(0.76, 0.96, st);
-    art.position.set(0.25, FF + 1.98, az);
-    art.rotation.y = -Math.PI / 2;
-    const pLight = new THREE.PointLight(0xffcb8c, 0.9, 3.4, 1.7);
-    pLight.position.set(0, 0.5, 0.46);
-    art.add(pLight);
-    const e = { light: pLight, baseDay: 0.35, baseNight: 1.85 };
-    warmLights.push(e);
-    bedroomLights.push(e);
-    house.add(art);
-  }
+  // 1. East Headboard Wall — Hero Fairy Mural Painting (exact 16:9 solid-oak frame, zero crop, bronze picture light!)
+  const muralGroup = new THREE.Group();
+  muralGroup.position.set(0.28, FF + 1.96, -1.15);
+  muralGroup.rotation.y = -Math.PI / 2;
+  const muralW = 1.76;
+  const muralH = 0.99; // exact 16:9 (1344x756)
+  const mBar = 0.036;
+  const mDepth = 0.044;
+  const mFaceMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#232528'),
+    roughness: 0.62,
+    metalness: 0.0,
+  });
+  muralGroup.add(rBox(muralW + mBar * 0.6, muralH + mBar * 0.6, 0.016, 0.003, mats.oakWood, 0, 0, 0.008, true, true, 1));
+  const mFZ = mDepth / 2;
+  muralGroup.add(rBox(mBar, muralH + mBar * 2, mDepth, 0.005, mats.oakWood, -(muralW + mBar) / 2, 0, mFZ, true, true, 1));
+  muralGroup.add(rBox(mBar, muralH + mBar * 2, mDepth, 0.005, mats.oakWood, (muralW + mBar) / 2, 0, mFZ, true, true, 1));
+  muralGroup.add(rBox(muralW + 0.002, mBar, mDepth, 0.005, mats.oakWood, 0, (muralH + mBar) / 2, mFZ, true, true, 1));
+  muralGroup.add(rBox(muralW + 0.002, mBar, mDepth, 0.005, mats.oakWood, 0, -(muralH + mBar) / 2, mFZ, true, true, 1));
+  const muralFace = new THREE.Mesh(new THREE.PlaneGeometry(muralW, muralH), mFaceMat);
+  muralFace.position.z = 0.022;
+  muralGroup.add(muralFace);
+
+  // Matching wide brushed-bronze staircase-style picture sconce + warm light wash + real PointLight
+  const mTopY = muralH / 2 + mBar;
+  muralGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, -0.34, mTopY + 0.08, 0.07, false, false, 1));
+  muralGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, 0.34, mTopY + 0.08, 0.07, false, false, 1));
+  const mBarMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.92, 12), mats.brushedBronze);
+  mBarMesh.rotation.z = Math.PI / 2;
+  mBarMesh.position.set(0, mTopY + 0.08, 0.15);
+  muralGroup.add(mBarMesh);
+  muralGroup.add(rBox(0.84, 0.012, 0.018, 0.002, bedLedWarmMat, 0, mTopY + 0.066, 0.15, false, false, 1));
+  bedWashMeshes.push(addPictureLightWash(muralGroup, muralW, muralH, mTopY, 0.032, 0.48));
+
+  new THREE.TextureLoader().load('/assets/art/fairy_mural.jpg', (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    mFaceMat.color.set('#ffffff');
+    mFaceMat.map = tex;
+    mFaceMat.needsUpdate = true;
+  });
+  house.add(muralGroup);
 
   // 2. Matching North Limewash Nightstand + Stacked Hardcover Books & Warm Candle
   addContactShadow(house, -0.04, FF + 0.029, -2.42, 0.72, 0.72, 0.5);
@@ -1609,7 +1899,7 @@ export function buildHouse(scene, mats) {
     house.add(box(0.008, 0.21, 0.01, mats.ceramicDark, dx, FF + 0.68, 2.345, false, false));
   }
   // Backlit round vanity mirror above console
-  const halo = new THREE.Mesh(new THREE.RingGeometry(0.39, 0.44, 40), mats.ledWarm);
+  const halo = new THREE.Mesh(new THREE.RingGeometry(0.39, 0.44, 40), bedLedWarmMat);
   halo.rotation.y = Math.PI;
   halo.position.set(-3.75, FF + 1.48, 2.725);
   house.add(halo);
@@ -1650,16 +1940,10 @@ export function buildHouse(scene, mats) {
   house.add(pouf);
   addContactShadow(house, -3.75, FF + 0.012, 2.02, 0.6, 0.6, 0.48);
 
-  // 5. South-West Wall — Floating Oak Bookshelf + Botanical Gallery Print (with picture light!)
+  // 5. South-West Wall — Floating Oak Bookshelf + Botanical Gallery Print (with bronze sconce + light wash!)
   const swArt = makeBedroomArt(0.68, 0.88, 2);
   swArt.position.set(-5.45, FF + 1.72, 2.71);
   swArt.rotation.y = Math.PI;
-  const swPLight = new THREE.PointLight(0xffcb8c, 0.95, 3.4, 1.7);
-  swPLight.position.set(0, 0.46, 0.46);
-  swArt.add(swPLight);
-  const swLEntry = { light: swPLight, baseDay: 0.35, baseNight: 1.85 };
-  warmLights.push(swLEntry);
-  bedroomLights.push(swLEntry);
   house.add(swArt);
   house.add(rBox(0.95, 0.036, 0.22, 0.008, mats.oakWood, -5.45, FF + 1.02, 2.61, true, true, 1));
   for (let i = 0; i < 6; i++) {
@@ -1690,13 +1974,13 @@ export function buildHouse(scene, mats) {
     metalness: 0.0,
   });
 
-  // Real warm gallery PointLight dedicated to the bedroom feature portrait (kept separate from rebuilt frame meshes!)
-  const wPortraitLight = new THREE.PointLight(0xffcb8c, 1.15, 3.8, 1.7);
-  const wPLightEntry = { light: wPortraitLight, baseDay: 0.45, baseNight: 2.35 };
-  warmLights.push(wPLightEntry);
-  bedroomLights.push(wPLightEntry);
-
+  let wArtWash = null;
   const buildExactBedroomFrame = (imgW, imgH) => {
+    if (wArtWash) {
+      const idx = bedWashMeshes.indexOf(wArtWash);
+      if (idx !== -1) bedWashMeshes.splice(idx, 1);
+      wArtWash = null;
+    }
     while (wArtGroup.children.length > 0) {
       const child = wArtGroup.children[0];
       wArtGroup.remove(child);
@@ -1714,7 +1998,7 @@ export function buildHouse(scene, mats) {
     const face = new THREE.Mesh(new THREE.PlaneGeometry(imgW, imgH), wFaceMat);
     face.position.z = 0.022;
     wArtGroup.add(face);
-    // Matching brushed-bronze staircase-style picture sconce + warm light wash + real PointLight
+    // Matching brushed-bronze staircase-style picture sconce + warm light wash (zero shader-light cost!)
     const topY = imgH / 2 + wFrameBar;
     const barW = Math.max(0.26, Math.min(0.54, imgW * 0.68));
     const glowW = Math.max(0.22, Math.min(0.48, imgW * 0.6));
@@ -1723,10 +2007,10 @@ export function buildHouse(scene, mats) {
     sBar.rotation.z = Math.PI / 2;
     sBar.position.set(0, topY + 0.08, 0.15);
     wArtGroup.add(sBar);
-    wArtGroup.add(rBox(glowW, 0.011, 0.016, 0.002, mats.ledWarm, 0, topY + 0.066, 0.15, false, false, 1));
-    addPictureLightWash(wArtGroup, imgW, imgH, topY, 0.028, 0.40);
-    wPortraitLight.position.set(0, topY - 0.05, 0.48);
-    wArtGroup.add(wPortraitLight);
+    wArtGroup.add(rBox(glowW, 0.011, 0.016, 0.002, bedLedWarmMat, 0, topY + 0.066, 0.15, false, false, 1));
+    wArtWash = addPictureLightWash(wArtGroup, imgW, imgH, topY, 0.028, 0.48);
+    wArtWash.visible = bedroomSwitchOn;
+    bedWashMeshes.push(wArtWash);
   };
 
   // Default frame proportions match the 9:16 portrait cleanly even before texture finishes loading
@@ -1748,6 +2032,72 @@ export function buildHouse(scene, mats) {
     wFaceMat.map = tex;
     wFaceMat.needsUpdate = true;
   }, undefined, () => { });
+  // 6B. West Center Solid Limewash Wall — Frameless wall drawing/mural painted directly onto the wall
+  //     (zero frame, zero backing, exact 9:16 ratio, matching bronze picture sconce + warm light!)
+  const winArtGroup = new THREE.Group();
+  winArtGroup.position.set(HOUSE.minX + 0.004, FF + 1.48, -1.7);
+  winArtGroup.rotation.y = Math.PI / 2;
+  const waMaxW = 1.48;
+  const waMaxH = 2.38;
+  const waFaceMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#232528'),
+    roughness: 0.80,
+    metalness: 0.0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+
+  let winArtWash = null;
+  const buildWindowDrawingFrame = (imgW, imgH) => {
+    if (winArtWash) {
+      const idx = bedWashMeshes.indexOf(winArtWash);
+      if (idx !== -1) bedWashMeshes.splice(idx, 1);
+      winArtWash = null;
+    }
+    while (winArtGroup.children.length > 0) {
+      const child = winArtGroup.children[0];
+      winArtGroup.remove(child);
+      if (child.geometry) child.geometry.dispose();
+    }
+    // Frameless wall drawing flat directly against the solid limewash plaster wall
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(imgW, imgH), waFaceMat);
+    face.position.z = 0.0;
+    winArtGroup.add(face);
+    // Matching brushed-bronze staircase-style picture sconce + warm light wash (zero shader-light cost!)
+    const topY = imgH / 2;
+    const barW = Math.max(0.42, Math.min(0.76, imgW * 0.58));
+    const glowW = Math.max(0.36, Math.min(0.68, imgW * 0.52));
+    winArtGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, -barW * 0.28, topY + 0.08, 0.07, false, false, 1));
+    winArtGroup.add(rBox(0.055, 0.024, 0.16, 0.004, mats.brushedBronze, barW * 0.28, topY + 0.08, 0.07, false, false, 1));
+    const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, barW, 12), mats.brushedBronze);
+    sBar.rotation.z = Math.PI / 2;
+    sBar.position.set(0, topY + 0.08, 0.15);
+    winArtGroup.add(sBar);
+    winArtGroup.add(rBox(glowW, 0.011, 0.016, 0.002, bedLedWarmMat, 0, topY + 0.066, 0.15, false, false, 1));
+    winArtWash = addPictureLightWash(winArtGroup, imgW, imgH, topY, 0.008, 0.46);
+    winArtWash.visible = bedroomSwitchOn;
+    bedWashMeshes.push(winArtWash);
+  };
+
+  buildWindowDrawingFrame(waMaxH * (1530 / 2720), waMaxH);
+  house.add(winArtGroup);
+
+  new THREE.TextureLoader().load('/assets/bedroom/window_drawing.jpg', (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const img = tex.image;
+    if (img && img.width && img.height) {
+      const ratio = img.width / img.height;
+      const boxRatio = waMaxW / waMaxH;
+      const imgW = ratio > boxRatio ? waMaxW : waMaxH * ratio;
+      const imgH = ratio > boxRatio ? waMaxW / ratio : waMaxH;
+      buildWindowDrawingFrame(imgW, imgH);
+    }
+    waFaceMat.color.set('#ffffff');
+    waFaceMat.map = tex;
+    waFaceMat.needsUpdate = true;
+  }, undefined, () => { });
+
   const basket = makeVessel(0.18, 0.22, 0.2, 0.36, mats.rattan);
   basket.position.set(-5.88, FF, 2.24);
   house.add(basket);
@@ -1820,19 +2170,21 @@ export function buildHouse(scene, mats) {
   // ------------------------------------------------------------------
   const giBounceLights = [
     // Warm oak-floor upward GI bounces
-    { pos: [-3.4, 0.48, -2.5], color: 0xffd7a8, dist: 9.0, day: 1.55, night: 0.06 },
-    { pos: [3.2, 0.55, -2.2], color: 0xffdfba, dist: 8.5, day: 1.35, night: 0.05 },
-    { pos: [-3.2, FF + 0.55, -1.8], color: 0xffdbb0, dist: 8.5, day: 1.4, night: 0.05 },
+    { pos: [-3.4, 0.48, -2.5], color: 0xffd7a8, dist: 9.0, day: 1.55, night: 0.06, isBed: false },
+    { pos: [3.2, 0.55, -2.2], color: 0xffdfba, dist: 8.5, day: 1.35, night: 0.05, isBed: false },
+    { pos: [-3.2, FF + 0.55, -1.8], color: 0xffdbb0, dist: 8.5, day: 1.4, night: 0.05, isBed: true },
     // Cool diffused sky daylight fills right inside glass doors
-    { pos: [-3.2, 2.2, -3.65], color: 0xd9e8f8, dist: 9.5, day: 1.25, night: 0.25 },
-    { pos: [3.2, 2.2, -3.65], color: 0xd9e8f8, dist: 9.0, day: 1.15, night: 0.22 },
-    { pos: [-5.8, FF + 2.1, -1.6], color: 0xd6e6f6, dist: 9.0, day: 1.2, night: 0.26 },
+    { pos: [-3.2, 2.2, -3.65], color: 0xd9e8f8, dist: 9.5, day: 1.25, night: 0.25, isBed: false },
+    { pos: [3.2, 2.2, -3.65], color: 0xd9e8f8, dist: 9.0, day: 1.15, night: 0.22, isBed: false },
+    { pos: [-5.8, FF + 2.1, -1.6], color: 0xd6e6f6, dist: 9.0, day: 1.2, night: 0.26, isBed: true },
   ];
   for (const gb of giBounceLights) {
     const l = new THREE.PointLight(gb.color, gb.day, gb.dist, 1.35);
     l.position.set(...gb.pos);
     house.add(l);
-    warmLights.push({ light: l, baseDay: gb.day, baseNight: gb.night });
+    const entry = { light: l, baseDay: gb.day, baseNight: gb.night };
+    warmLights.push(entry);
+    if (gb.isBed) bedroomLights.push(entry);
   }
 
   // Step 7: Soft feathered-alpha volumetric morning light fog / shafts near big windows (no harsh plane edges!)
@@ -2021,6 +2373,9 @@ export function buildHouse(scene, mats) {
   swapProp('/models/turntable.glb', [-6.08, 0.82, 0.12], Math.PI / 2, tt, 1.0);
   swapProp('/models/toaster.glb', [cabX - 0.12, 0.946, -2.38], -Math.PI / 2, toasterGroup, 1.0);
 
+  // Ensure bedroom starts pitch-black with glowing radium switch, crescent moon & stars!
+  setBedroomSwitchState(false);
+
   scene.add(house);
   return {
     house,
@@ -2050,9 +2405,12 @@ export function buildHouse(scene, mats) {
       espresso: esp,
       fruitBowl: fruitGroup,
     },
-    interactables: [bDoorPanel, dogBall],
+    interactables: [bDoorPanel, dogBall, ...switchHitBoxes],
     updateElectronics,
     updateBedroomDoor,
+    updateBedroomSwitch,
+    setBedroomSwitchState,
+    setBedroomFlicker,
     toggleBedroomDoor,
     nudgeBedroomDoor(dv) {
       if (bedroomDoorOpen) bedroomDoorVel += dv;

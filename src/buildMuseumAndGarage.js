@@ -683,26 +683,29 @@ export function buildMuseumAndGarage(scene, mats, warmLights, maxAniso = 4) {
     const car = gltf.scene;
     car.position.set(9.0, 0.0, 7.2);
     car.rotation.y = 0.0; // faces South (+Z) straight toward frosted glass garage door!
+    const SHADOW_MATS = new Set(['PaintRed', 'PaintRoofBlack', 'TireRubber', 'AlloyDark']);
     car.traverse((c) => {
       if (c.isMesh) {
-        c.castShadow = true;
-        c.receiveShadow = true;
         const m = c.material;
+        const mname = m ? m.name : '';
+        // Only outer body & wheels cast shadows -> drops ~75K shadow-map triangles per frame!
+        c.castShadow = SHADOW_MATS.has(mname);
+        c.receiveShadow = mname === 'PaintRed' || mname === 'PaintRoofBlack' || mname === 'MatteBlack' || mname === 'TireRubber';
         if (!m) return;
         // Turn ON Hyundai i20 headlights (cool-white LED projectors & DRLs) and vivid ruby-red Z-taillights!
-        if (m.name === 'HeadlightLED') {
+        if (mname === 'HeadlightLED') {
           m.color = new THREE.Color('#ffffff');
           m.emissive = new THREE.Color('#eaf4ff');
           m.emissiveIntensity = 4.2;
           m.needsUpdate = true;
-        } else if (m.name === 'TailLED') {
+        } else if (mname === 'TailLED') {
           m.color = new THREE.Color('#7a0505');
           m.emissive = new THREE.Color('#ff1210');
           m.emissiveIntensity = 4.4;
           m.opacity = 0.94;
           m.roughness = 0.06;
           m.needsUpdate = true;
-        } else if (m.name === 'GlassClear') {
+        } else if (mname === 'GlassClear') {
           m.opacity = 0.14;
           m.roughness = 0.03;
           m.needsUpdate = true;
@@ -798,7 +801,7 @@ export function buildMuseumAndGarage(scene, mats, warmLights, maxAniso = 4) {
       new THREE.MeshBasicMaterial({
         map: redGlowTex,
         transparent: true,
-        opacity: 0.44,
+        opacity: 0.56,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -806,17 +809,6 @@ export function buildMuseumAndGarage(scene, mats, warmLights, maxAniso = 4) {
     rearPool.rotation.x = -Math.PI / 2;
     rearPool.position.set(0, 0.012, -2.38);
     car.add(rearPool);
-
-    // Real dynamic bounce illumination (no shadows -> zero GPU stall!)
-    const frontBeamLight = new THREE.PointLight(0xeef6ff, 2.4, 5.5, 1.5);
-    frontBeamLight.position.set(0, 0.62, 2.38);
-    car.add(frontBeamLight);
-    warmLights.push({ light: frontBeamLight, baseDay: 1.9, baseNight: 3.4 });
-
-    const rearTailLight = new THREE.PointLight(0xff1e16, 1.55, 4.0, 1.6);
-    rearTailLight.position.set(0, 0.85, -2.35);
-    car.add(rearTailLight);
-    warmLights.push({ light: rearTailLight, baseDay: 1.25, baseNight: 2.35 });
 
     // Raycast straight down onto the sculpted Hyundai i20 hood to seat the human footprint decal flush!
     const rc = new THREE.Raycaster(

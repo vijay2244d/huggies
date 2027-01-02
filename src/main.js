@@ -152,6 +152,9 @@ const {
   interactables: houseInteractables,
   updateElectronics,
   updateBedroomDoor,
+  updateBedroomSwitch,
+  setBedroomSwitchState,
+  setBedroomFlicker,
   toggleBedroomDoor,
   nudgeBedroomDoor,
   setBedroomDoorOpen,
@@ -181,7 +184,43 @@ music.onChange = (label) => {
 life.setOnMoodRequest((mood) => {
   if (musicMoodSetting === 'auto') music.playMood(mood);
 });
-let bedroomLightMode = 'glow';
+let bedroomLightMode = 'off';
+let pitchBlackAmt = 0;
+let baseSunIntensity = 1.0;
+let baseHemiIntensity = 0.6;
+let baseSkySpotIntensity = 1.0;
+let baseOculusIntensity = 1.0;
+let baseEnvIntensity = 0.8;
+let basePaperLampEmit = 1.55;
+let baseBedBulbEmit = 0.0;
+// 4-pulse warm-up flicker when the bedroom switch turns ON (~1.0s total)
+const FLICKER_STEPS = [
+  [0.09, 0.92],
+  [0.21, 0.04],
+  [0.32, 0.78],
+  [0.44, 0.07],
+  [0.56, 1.08],
+  [0.65, 0.10],
+  [0.76, 0.88],
+  [0.84, 0.18],
+  [1.00, 1.00],
+];
+let bedroomFlickerT = -1;
+function triggerBedroomFlicker() {
+  bedroomFlickerT = 0;
+}
+function sampleBedroomFlicker(t) {
+  for (const [endT, val] of FLICKER_STEPS) {
+    if (t <= endT) return val;
+  }
+  return 1.0;
+}
+let baseLedWarmEmit = 1.85;
+let baseMoteOpacity = 0.2;
+let baseBounceOpacity = 0.0;
+const baseBgColor = new THREE.Color(0x0b0e16);
+const baseFogColor = new THREE.Color(0x0b0e16);
+const BLACK_COL = new THREE.Color(0x000000);
 const interactTargets = [...houseInteractables, diaryMesh];
 const raycaster = new THREE.Raycaster();
 const centerNdc = new THREE.Vector2(0, 0);
@@ -439,7 +478,7 @@ scene.add(oculusLight);
 // ------------------------------------------------------------------
 // 3. Time-of-Day Controller (0 = Morning, 0.5 = Dusk, 1.0 = Night)
 // ------------------------------------------------------------------
-let timeOfDay = 0.08;
+let timeOfDay = 0.95; // Default to Cozy Night! Switch to Morning/Dusk/Noon anytime in HUD or Controls.
 const timeSlider = document.getElementById('time-slider');
 const timeReadout = document.getElementById('time-readout');
 const btnDay = document.getElementById('btn-day');
@@ -500,48 +539,63 @@ function applyTimeOfDay(val) {
   skyUniforms.topColor.value.copy(topCol);
   skyUniforms.horizonColor.value.copy(horCol);
   scene.background.copy(horCol);
+  baseBgColor.copy(horCol);
   scene.fog.color.copy(fogCol);
+  baseFogColor.copy(fogCol);
   sunLight.color.copy(sunCol);
   sunLight.intensity = sunInt;
+  baseSunIntensity = sunInt;
   hemiLight.color.copy(hemiSky);
   hemiLight.groundColor.copy(hemiGnd);
   hemiLight.intensity = hemiInt * 0.65; // deeper natural contrast instead of flat milky fill
+  baseHemiIntensity = hemiInt * 0.65;
   currentBaseExposure = exp;
   skylightSpot.intensity = skySpotInt;
+  baseSkySpotIntensity = skySpotInt;
   oculusLight.intensity = ocInt;
+  baseOculusIntensity = ocInt;
 
   // Ramp interior lamps, under-tread LED strips, canopy fairy bulbs, and paper shades
   const bedLightMul = bedroomLightMode === 'off' ? 0 : bedroomLightMode === 'soft' ? 0.55 : bedroomLightMode === 'bright' ? 1.8 : 1.0;
   for (const w of warmLights) {
     const isBed = bedroomLights.includes(w);
     const val = THREE.MathUtils.lerp(w.baseDay, w.baseNight, lampMix);
-    w.light.intensity = isBed ? (bedroomLightMode === 'bright' ? Math.max(val, w.baseNight * 1.15) : val * bedLightMul) : val;
+    const target = isBed ? (bedroomLightMode === 'bright' ? Math.max(val, w.baseNight * 1.15) : val * bedLightMul) : val;
+    w.baseIntensity = target;
+    w.light.intensity = target;
   }
   mats.paperLamp.emissiveIntensity = THREE.MathUtils.lerp(0.28, 1.55, lampMix);
+  basePaperLampEmit = mats.paperLamp.emissiveIntensity;
   mats.ledWarm.emissiveIntensity = THREE.MathUtils.lerp(0.75, 1.85, lampMix);
+  baseLedWarmEmit = mats.ledWarm.emissiveIntensity;
   if (bedroomBulbMats) {
-    const bulbEmit = THREE.MathUtils.lerp(0.85, 3.6, lampMix) * (bedroomLightMode === 'off' ? 0.05 : bedroomLightMode === 'soft' ? 0.6 : 1.0);
-    for (const bm of bedroomBulbMats) bm.emissiveIntensity = bulbEmit;
+    baseBedBulbEmit = bedroomLightMode === 'off'
+      ? 0.0
+      : THREE.MathUtils.lerp(0.85, 3.6, lampMix) * (bedroomLightMode === 'soft' ? 0.6 : 1.0);
+    for (const bm of bedroomBulbMats) bm.emissiveIntensity = baseBedBulbEmit;
   }
 
   // Swap PMREM environment reflection & fade sunbeam shafts gracefully into soft moonlight
   scene.environment = timeOfDay < 0.62 ? dayEnvMap : nightEnvMap;
-  scene.environmentIntensity = THREE.MathUtils.lerp(0.80, 0.40, timeOfDay);
+  baseEnvIntensity = THREE.MathUtils.lerp(0.80, 0.40, timeOfDay);
+  scene.environmentIntensity = baseEnvIntensity;
   const shaftCol = timeOfDay < 0.5 ? SHAFT_DAY_COL : SHAFT_NIGHT_COL;
   const morningAmt = Math.max(0, 1 - timeOfDay * 1.65);
   for (const sm of sunShaftMats) {
-    sm.opacity = sm === sunShaftMats[0]
+    sm._baseOpacity = sm === sunShaftMats[0]
       ? THREE.MathUtils.lerp(0.065, 0.012, timeOfDay)
       : morningAmt * 0.11;
+    sm.opacity = sm._baseOpacity;
     sm.color.copy(shaftCol);
   }
   // Fade Blender Cycles baked morning sunlight GI bounce pools smoothly into Dusk/Night
+  baseBounceOpacity = Math.max(0, 1 - timeOfDay * 1.35) * 0.14;
   if (giBounceMats) {
-    const bounceAmt = Math.max(0, 1 - timeOfDay * 1.35) * 0.14;
-    for (const bm of giBounceMats) bm.opacity = bounceAmt;
+    for (const bm of giBounceMats) bm.opacity = baseBounceOpacity;
   }
   photoLensPass.uniforms.uWarmth.value = THREE.MathUtils.lerp(0.025, 0.065, timeOfDay);
-  moteMat.opacity = THREE.MathUtils.lerp(0.42, 0.14, timeOfDay);
+  baseMoteOpacity = THREE.MathUtils.lerp(0.42, 0.14, timeOfDay);
+  moteMat.opacity = baseMoteOpacity;
 
   // Active button & readout label
   const label = timeOfDay < 0.3 ? 'Morning' : timeOfDay < 0.72 ? 'Golden Dusk' : 'Cozy Night';
@@ -921,11 +975,45 @@ function openDiaryWebsite() {
   window.open(parsed.href, '_blank', 'noopener,noreferrer');
 }
 
+const bedroomLightSelect = document.getElementById('bedroom-light-mode');
+function playSwitchClick(turningOn) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = playSwitchClick._ctx || (playSwitchClick._ctx = new AudioCtx());
+    if (ctx.state === 'suspended') ctx.resume();
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(turningOn ? 620 : 410, t);
+    osc.frequency.exponentialRampToValueAtTime(turningOn ? 140 : 95, t + 0.028);
+    gain.gain.setValueAtTime(0.18, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.036);
+  } catch { }
+}
+function toggleBedroomLights() {
+  const turningOn = bedroomLightMode === 'off';
+  bedroomLightMode = turningOn ? 'bright' : 'off';
+  if (bedroomLightSelect) bedroomLightSelect.value = bedroomLightMode;
+  setBedroomSwitchState(turningOn);
+  applyTimeOfDay(timeOfDay);
+  if (turningOn) triggerBedroomFlicker();
+  else bedroomFlickerT = -1;
+  playSwitchClick(turningOn);
+}
+
 function handleInteract(type) {
   if (type === 'diary') {
     openDiaryWebsite();
   } else if (type === 'bedroomDoor') {
     toggleBedroomDoor();
+  } else if (type === 'bedroomLightSwitch') {
+    toggleBedroomLights();
   } else if (type === 'ball') {
     // Kick/toss the leather fetch ball forward along your view direction (Newton's 2nd law impulse)
     const dirX = -Math.sin(camera.rotation.y);
@@ -1085,12 +1173,60 @@ function toggleTour() {
 // 7. UI Wiring
 // ------------------------------------------------------------------
 const introOverlay = document.getElementById('intro-overlay');
+const introLoader = document.getElementById('intro-loader');
+const loadBarFill = document.getElementById('load-bar-fill');
+const loadStatusEl = document.getElementById('load-status');
+const loadPctEl = document.getElementById('load-pct');
+const btnEnter = document.getElementById('btn-enter');
+const btnTourStart = document.getElementById('btn-tour-start');
 const hud = document.getElementById('hud');
 const drawer = document.getElementById('drawer');
 const roomBadge = document.getElementById('room-badge');
 const stepIndicator = document.getElementById('step-indicator');
 
-document.getElementById('btn-enter').addEventListener('click', () => {
+// Smooth intro loading progress tracking across ALL Three.js assets (GLBs, HDRIs, textures, portraits, murals)
+let loadCompleted = false;
+let loadMaxPct = 6;
+function finishIntroLoading() {
+  if (loadCompleted) return;
+  loadCompleted = true;
+  if (loadBarFill) loadBarFill.style.width = '100%';
+  if (loadPctEl) loadPctEl.textContent = '100%';
+  if (loadStatusEl) loadStatusEl.textContent = 'Ready to step inside';
+  btnEnter?.classList.remove('is-waiting');
+  btnEnter?.classList.add('is-ready');
+  btnTourStart?.classList.remove('is-waiting');
+  btnTourStart?.classList.add('is-ready');
+  setTimeout(() => {
+    introOverlay?.classList.remove('is-loading');
+    introLoader?.classList.add('is-done');
+  }, 260);
+}
+function describeLoadingAsset(url = '') {
+  const lower = String(url).toLowerCase();
+  if (lower.includes('hyundai_i20') || lower.includes('pulsar_ns200')) return 'Polishing garage vehicles…';
+  if (lower.includes('couple') || lower.includes('partner') || lower.includes('dog')) return 'Waking up the household…';
+  if (lower.includes('.hdr') || lower.includes('/gi/')) return 'Baking daylight & shadows…';
+  if (lower.includes('portrait') || lower.includes('mural') || lower.includes('drawing')) return 'Hanging portraits & murals…';
+  if (lower.includes('.glb') || lower.includes('.gltf')) return 'Placing sculpted furniture…';
+  return 'Preparing textures & lighting…';
+}
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {
+  if (loadCompleted || !total) return;
+  const pct = Math.min(98, Math.max(loadMaxPct, Math.round((loaded / total) * 100)));
+  loadMaxPct = pct;
+  if (loadBarFill) loadBarFill.style.width = `${pct}%`;
+  if (loadPctEl) loadPctEl.textContent = `${pct}%`;
+  if (loadStatusEl) loadStatusEl.textContent = describeLoadingAsset(url);
+};
+THREE.DefaultLoadingManager.onLoad = () => {
+  finishIntroLoading();
+};
+// Safety fallback so a slow or optional missing asset never blocks the intro screen
+setTimeout(finishIntroLoading, 10000);
+
+btnEnter.addEventListener('click', () => {
+  finishIntroLoading();
   audio.ensureContext();
   ambiance.ensureStarted();
   introOverlay.classList.add('hidden');
@@ -1098,7 +1234,8 @@ document.getElementById('btn-enter').addEventListener('click', () => {
   renderer.domElement.requestPointerLock?.();
 });
 
-document.getElementById('btn-tour-start').addEventListener('click', () => {
+btnTourStart.addEventListener('click', () => {
+  finishIntroLoading();
   audio.ensureContext();
   ambiance.ensureStarted();
   introOverlay.classList.add('hidden');
@@ -1121,8 +1258,12 @@ document.getElementById('btn-close-drawer').addEventListener('click', () => draw
 document.getElementById('btn-tour').addEventListener('click', toggleTour);
 
 document.getElementById('bedroom-light-mode').addEventListener('change', (e) => {
+  const wasOff = bedroomLightMode === 'off';
   bedroomLightMode = e.target.value;
+  setBedroomSwitchState(bedroomLightMode !== 'off');
   applyTimeOfDay(timeOfDay);
+  if (wasOff && bedroomLightMode !== 'off') triggerBedroomFlicker();
+  else if (bedroomLightMode === 'off') bedroomFlickerT = -1;
 });
 document.getElementById('dog-mode').addEventListener('change', (e) => {
   life.setDogFollow(e.target.value === 'follow');
@@ -1530,8 +1671,59 @@ function animate() {
     }
   }
 
-  // Update living couple household activities, hinged Bedroom Door & loyal companion dog!
+  // Update living couple household activities, hinged Bedroom Door, wall switch & loyal companion dog!
   updateBedroomDoor(dt);
+  updateBedroomSwitch(dt);
+
+  // Smooth ABSOLUTE pure #000000 pitch-black darkness inside the Bedroom when switch is OFF
+  // (kills ALL leaking wall/stair lights, GI bounce decals, emissives, dust & shafts — ONLY faint radium moon/stars remain!)
+  const camX = camera.position.x, camY = camera.position.y, camZ = camera.position.z;
+  const inDarkBedroom = bedroomLightMode === 'off'
+    && camX > -6.52 && camX < 0.42
+    && camZ > -4.22 && camZ < 2.88
+    && camY > HOUSE.firstFloorY - 0.1;
+  pitchBlackAmt = THREE.MathUtils.lerp(pitchBlackAmt, inDarkBedroom ? 1 : 0, Math.min(1, dt * 18.0));
+  if (pitchBlackAmt > 0.998) pitchBlackAmt = 1;
+  if (pitchBlackAmt < 0.002) pitchBlackAmt = 0;
+  const darkMul = Math.max(0, 1.0 - pitchBlackAmt);
+  sunLight.intensity = baseSunIntensity * darkMul;
+  hemiLight.intensity = baseHemiIntensity * darkMul;
+  skylightSpot.intensity = baseSkySpotIntensity * darkMul;
+  oculusLight.intensity = baseOculusIntensity * darkMul;
+  scene.environmentIntensity = baseEnvIntensity * darkMul;
+  mats.paperLamp.emissiveIntensity = basePaperLampEmit * darkMul;
+  mats.ledWarm.emissiveIntensity = baseLedWarmEmit * darkMul;
+  moteMat.opacity = baseMoteOpacity * darkMul;
+  if (giBounceMats) {
+    for (const bm of giBounceMats) bm.opacity = baseBounceOpacity * darkMul;
+  }
+  // Crisp 4-pulse warm-up flicker when the bedroom lights are switched ON
+  let bedFlickerMul = 1.0;
+  if (bedroomFlickerT >= 0 && bedroomLightMode !== 'off') {
+    bedroomFlickerT += dt;
+    if (bedroomFlickerT >= 1.0) {
+      bedroomFlickerT = -1;
+      bedFlickerMul = 1.0;
+      setBedroomFlicker(1.0);
+    } else {
+      bedFlickerMul = sampleBedroomFlicker(bedroomFlickerT);
+      setBedroomFlicker(bedFlickerMul);
+    }
+  }
+  if (bedroomBulbMats) {
+    for (const bm of bedroomBulbMats) bm.emissiveIntensity = baseBedBulbEmit * bedFlickerMul;
+  }
+  for (const w of warmLights) {
+    if (w.baseIntensity !== undefined) {
+      const fMul = bedroomLights.includes(w) ? bedFlickerMul : 1.0;
+      w.light.intensity = w.baseIntensity * darkMul * fMul;
+    }
+  }
+  for (const sm of sunShaftMats) {
+    if (sm._baseOpacity !== undefined) sm.opacity = sm._baseOpacity * darkMul;
+  }
+  scene.background.copy(baseBgColor).lerp(BLACK_COL, pitchBlackAmt);
+  scene.fog.color.copy(baseFogColor).lerp(BLACK_COL, pitchBlackAmt);
   const activeYaw = tourActive ? camera.rotation.y : player.yaw;
   const activeFloorY = tourActive ? Math.max(0, camera.position.y - HOUSE.eyeHeight) : player.smoothFloorY;
   life.update(dt, elapsed, camera.position, activeYaw, activeFloorY, isBedroomDoorOpen(), timeOfDay, getTvMode(), ballStateForDog);
@@ -1555,7 +1747,9 @@ function animate() {
           ? 'Click or press E — Open Our Diary ↗'
           : hoveredInteract === 'ball'
             ? 'Click or press E — Kick Fetch Ball'
-            : `Click or press E — ${isBedroomDoorOpen() ? 'Close' : 'Open'} Bedroom Door`;
+            : hoveredInteract === 'bedroomLightSwitch'
+              ? `Click or press E — Turn Bedroom Lights ${bedroomLightMode === 'off' ? 'ON' : 'OFF'}`
+              : `Click or press E — ${isBedroomDoorOpen() ? 'Close' : 'Open'} Bedroom Door`;
     } else {
       hoveredInteract = null;
       interactPrompt.classList.add('hidden');
@@ -1570,7 +1764,9 @@ function animate() {
   const daylightBias = timeOfDay < 0.55 ? (facingNorthDaylight * -0.1 + 0.03) : 0.0;
   const targetExposure = currentBaseExposure + daylightBias;
   smoothExposure = THREE.MathUtils.lerp(smoothExposure, targetExposure, Math.min(1, dt * 1.8));
-  renderer.toneMappingExposure = smoothExposure;
+  // Drop exposure dramatically when inside the dark bedroom so EVERY non-radium surface is true RGB(0,0,0),
+  // while toneMapped:false radium moon & sparse stars remain softly visible overhead!
+  renderer.toneMappingExposure = smoothExposure * (1.0 - pitchBlackAmt * 0.94);
 
   // Update subtle morning breeze / birdsong / fireplace crackle + spatial House Music + Phase 3 AnimationMixers
   for (const m of animMixers) m.update(dt);
@@ -1578,9 +1774,14 @@ function animate() {
   music.updateSpatial(camera.position);
 
   // Restrained warm optical bloom (zero digital glare!) + animated film grain seed
-  bloomPass.strength = THREE.MathUtils.lerp(0.10, 0.22, timeOfDay);
-  photoLensPass.uniforms.uTime.value = elapsed;
-  composer.render();
+  // Skip heavy post-processing composer behind the opaque loading curtain so Chrome stays responsive!
+  if (introOverlay.classList.contains('is-loading')) {
+    renderer.render(scene, camera);
+  } else {
+    bloomPass.strength = THREE.MathUtils.lerp(0.10, 0.22, timeOfDay);
+    photoLensPass.uniforms.uTime.value = elapsed;
+    composer.render();
+  }
 }
 
 animate();
